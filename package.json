@@ -1,0 +1,30 @@
+{
+  "name": "@two-factor-ninja/core",
+  "version": "1.3.11",
+  "private": true,
+  "description": "Auditable AGPL-3.0 security core library for Two Factor Ninja.",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dreamcrafted/two-factor-ninja"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "esbuild src/extract-code.ts --bundle --format=esm --platform=node --outfile=dist-test/extract-code.mjs && esbuild src/fill-otp.ts --bundle --format=esm --platform=node --outfile=dist-test/fill-otp.mjs && esbuild src/delete-sms.ts --bundle --format=esm --platform=node --outfile=dist-test/delete-sms.mjs && esbuild src/domain-match.ts --bundle --format=esm --platform=node --outfile=dist-test/domain-match.mjs && esbuild src/companion.ts --bundle --format=esm --platform=node --outfile=dist-test/companion.mjs && esbuild src/magic-link.ts --bundle --format=esm --platform=node --outfile=dist-test/magic-link.mjs && esbuild src/fastmail.ts --bundle --format=esm --platform=node --outfile=dist-test/fastmail.mjs && node --test test/extract-code.test.mjs test/fill-otp.test.mjs test/delete-sms.test.mjs test/domain-match.test.mjs test/companion.test.mjs test/magic-link.test.mjs test/fastmail.test.mjs"
+  },
+  "author": "Dreamcrafted <strange.zoo7196@fastmail.com>",
+  "license": "AGPL-3.0-only",
+  "devDependencies": {
+    "@eslint/js": "9.39.1",
+    "@eslint/json": "0.14.0",
+    "@ianvs/prettier-plugin-sort-imports": "4.7.0",
+    "esbuild": "0.27.0",
+    "eslint": "9.39.1",
+    "eslint-config-prettier": "10.1.8",
+    "eslint-plugin-prettier": "5.5.4",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.47.0"
+  }
+}
