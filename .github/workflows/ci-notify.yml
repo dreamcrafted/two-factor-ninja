@@ -1,0 +1,95 @@
+name: ci-notify
+
+on:
+  workflow_run:
+    workflows: ['ci']
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+
+jobs:
+  notify:
+    if: github.event.workflow_run.conclusion == 'failure' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      WF_NAME: ${{ github.event.workflow_run.name }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      WEBHOOK_URL: ${{ secrets.CI_WEBHOOK_URL }}
+    steps:
+      - name: Notify failure or close recovered issue
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${HEAD_SHA:0:7}"
+          MARKER="[CI Failure] ${WF_NAME} on ${BRANCH}"
+
+          if [ "$CONCLUSION" = "failure" ]; then
+            gh label create ci-failure --color d93f0b --description "Automated CI or deployment failure report" 2>/dev/null || true
+
+            FAILED_JOBS="$(gh run view "$RUN_ID" --json jobs --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")' || echo "unknown")"
+            LOG_TAIL="$(gh run view "$RUN_ID" --log-failed 2>/dev/null | tail -n 60 | cut -c1-240 || echo "(unable to fetch failed log excerpt)")"
+
+            EXISTING_ISSUE="$(gh issue list --state open --label ci-failure --json number,title --jq "map(select(.title | startswith(\"${MARKER}\"))) | .[0].number // empty")"
+
+            BODY_FILE="$(mktemp)"
+            cat > "$BODY_FILE" <<EOF
+          ### CI Failure: \`${WF_NAME}\` on \`${BRANCH}\`
+
+          - **Run:** [#${RUN_ID}](${RUN_URL})
+          - **Commit:** \`${SHORT_SHA}\` — ${DISPLAY_TITLE}
+          - **Failing job(s):** ${FAILED_JOBS:-unknown}
+
+          <details>
+          <summary>Failed log excerpt (last 60 lines)</summary>
+
+          \`\`\`text
+          ${LOG_TAIL}
+          \`\`\`
+
+          </details>
+          EOF
+
+            if [ -n "$EXISTING_ISSUE" ]; then
+              gh issue comment "$EXISTING_ISSUE" --body-file "$BODY_FILE"
+            else
+              gh issue create --label ci-failure --title "${MARKER} (${SHORT_SHA})" --body-file "$BODY_FILE"
+            fi
+            rm -f "$BODY_FILE"
+
+            if [ -n "$WEBHOOK_URL" ]; then
+              PAYLOAD="$(node -e "
+                const text = [
+                  'CI FAILURE: ' + process.env.GH_REPO + ' / ' + process.env.WF_NAME + ' (' + process.env.BRANCH + ' @ ' + process.env.HEAD_SHA.slice(0, 7) + ')',
+                  process.env.DISPLAY_TITLE,
+                  'Failing jobs: ' + (process.argv[1] || 'unknown'),
+                  process.env.RUN_URL,
+                ].join('\n');
+                console.log(JSON.stringify({
+                  text,
+                  content: text,
+                  repo: process.env.GH_REPO,
+                  workflow: process.env.WF_NAME,
+                  branch: process.env.BRANCH,
+                  sha: process.env.HEAD_SHA,
+                  url: process.env.RUN_URL,
+                }));
+              " "$FAILED_JOBS")"
+              curl -fsS -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$WEBHOOK_URL" || true
+            fi
+          elif [ "$CONCLUSION" = "success" ] && [ "$BRANCH" = "main" ]; then
+            OPEN_ISSUES="$(gh issue list --state open --label ci-failure --json number,title --jq "map(select(.title | startswith(\"${MARKER}\"))) | .[].number")"
+            for NUM in $OPEN_ISSUES; do
+              gh issue comment "$NUM" --body "Recovered: \`${WF_NAME}\` on \`main\` passed in run [#${RUN_ID}](${RUN_URL}) (\`${SHORT_SHA}\`). Closing automatically."
+              gh issue close "$NUM"
+            done
+          fi
