@@ -12,7 +12,7 @@ Two Factor Ninja (repository `two-factor-ninja`) is available under an alternati
 
 ## Brand & Trademark Reservation
 
-The open-source code license in [LICENSE](LICENSE) grants rights in the software source code only and does **not** grant permission to use the **Two Factor Ninja** or **Darkfill** names, wordmarks, logos, or icon assets (`static/icons/`) to brand forks, derivative works, or third-party browser extension / app store listings.
+The open-source code license in [LICENSE](LICENSE) grants rights in the software source code only and does **not** grant permission to use the **Two Factor Ninja** or **Darkfill** names, wordmarks, logos, or icon assets to brand forks, derivative works, or third-party browser extension / app store listings.
 
 ## Upstream Provenance
 
