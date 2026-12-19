@@ -6,6 +6,7 @@ const MAIL_ACCOUNT = 'urn:ietf:params:jmap:mail';
 const USING = ['urn:ietf:params:jmap:core', MAIL_ACCOUNT];
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_BODY_VALUE_BYTES = 65_536;
+const MAX_RETRY_AFTER_MS = 3_600_000;
 
 export interface FastmailSession {
   apiUrl: string;
@@ -24,17 +25,51 @@ export interface MailHit {
   magicLink: string | null;
 }
 
+export interface FastmailErrorOptions {
+  retryAfterMs?: number | null;
+  preserveSession?: boolean;
+}
+
 export class FastmailError extends Error {
   readonly status: number;
+  readonly retryAfterMs: number | null;
+  readonly preserveSession: boolean;
 
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    options: FastmailErrorOptions = {},
+  ) {
     super(message);
     this.name = 'FastmailError';
     this.status = status;
+    this.retryAfterMs = options.retryAfterMs ?? null;
+    this.preserveSession = options.preserveSession ?? false;
   }
 }
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
+
+/**
+ * Parses an HTTP `Retry-After` header (delta-seconds or HTTP-date) into
+ * milliseconds, clamped to `[0, 3_600_000]`. Returns `null` when missing/invalid.
+ */
+export function parseRetryAfterMs(
+  header: string | null | undefined,
+  now = Date.now(),
+): number | null {
+  if (!header) return null;
+  const trimmed = header.trim();
+  if (trimmed.length === 0) return null;
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (!Number.isFinite(seconds) || seconds < 0) return null;
+    return Math.min(MAX_RETRY_AFTER_MS, seconds * 1000);
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isNaN(dateMs)) return null;
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, dateMs - now));
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -92,21 +127,6 @@ function fastmailApiUrl(value: string): string {
   return url.toString();
 }
 
-export function parseSession(body: unknown): FastmailSession {
-  if (!isRecord(body) || typeof body.apiUrl !== 'string') {
-    throw new FastmailError('bad session', 0);
-  }
-  const apiUrl = fastmailApiUrl(body.apiUrl);
-  if (!isRecord(body.primaryAccounts)) {
-    throw new FastmailError('bad session', 0);
-  }
-  const accountId = body.primaryAccounts[MAIL_ACCOUNT];
-  if (typeof accountId !== 'string') {
-    throw new FastmailError('no mail account', 0);
-  }
-  return { apiUrl, accountId, inboxId: null, trashId: null };
-}
-
 export function isMailId(value: string): boolean {
   if (value.length === 0 || value.length > 200) return false;
   if (
@@ -121,6 +141,21 @@ export function isMailId(value: string): boolean {
     if (code <= 32 || code === 127) return false;
   }
   return true;
+}
+
+export function parseSession(body: unknown): FastmailSession {
+  if (!isRecord(body) || typeof body.apiUrl !== 'string') {
+    throw new FastmailError('bad session', 0);
+  }
+  const apiUrl = fastmailApiUrl(body.apiUrl);
+  if (!isRecord(body.primaryAccounts)) {
+    throw new FastmailError('bad session', 0);
+  }
+  const accountId = body.primaryAccounts[MAIL_ACCOUNT];
+  if (typeof accountId !== 'string' || !isMailId(accountId)) {
+    throw new FastmailError('no mail account', 0);
+  }
+  return { apiUrl, accountId, inboxId: null, trashId: null };
 }
 
 /** Null when that one email was updated. A string is the reason it was not. */
@@ -190,6 +225,23 @@ const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
   gt: '>',
   quot: '"',
   apos: "'",
+  ndash: '\u2013',
+  mdash: '\u2014',
+  minus: '-',
+  thinsp: ' ',
+  ensp: ' ',
+  emsp: ' ',
+  hairsp: ' ',
+  zwnj: '',
+  zwj: '',
+  shy: '',
+  lrm: '',
+  rlm: '',
+  hellip: '\u2026',
+  rsquo: "'",
+  lsquo: "'",
+  rdquo: '"',
+  ldquo: '"',
 };
 
 /** Single-pass HTML entity decoder (avoids double-decoding `&amp;lt;`). */
@@ -223,7 +275,7 @@ function decodeHtml(text: string): string {
   );
 }
 
-/** Linear-time stripping of comments, script, and style blocks (no ReDoS). */
+/** Linear-time stripping of comments, script, and style blocks (no ReDoS, matches `</style >`). */
 function stripHtmlBlock(
   input: string,
   openToken: string,
@@ -232,6 +284,11 @@ function stripHtmlBlock(
   const lower = input.toLowerCase();
   const out: string[] = [];
   let cursor = 0;
+  const isTagBlock = openToken.startsWith('<') && openToken !== '<!--';
+  const closePrefix =
+    isTagBlock && closeToken.endsWith('>')
+      ? closeToken.slice(0, -1)
+      : closeToken;
 
   while (cursor < input.length) {
     const start = lower.indexOf(openToken, cursor);
@@ -239,7 +296,7 @@ function stripHtmlBlock(
       out.push(input.slice(cursor));
       break;
     }
-    if (openToken.startsWith('<') && openToken !== '<!--') {
+    if (isTagBlock) {
       const boundary = lower[start + openToken.length] ?? '';
       if (
         boundary !== ' ' &&
@@ -255,12 +312,47 @@ function stripHtmlBlock(
       }
     }
     out.push(input.slice(cursor, start), ' ');
-    const close = lower.indexOf(closeToken, start + openToken.length);
-    if (close === -1) break;
-    cursor = close + closeToken.length;
+    if (isTagBlock && closeToken.endsWith('>')) {
+      let searchPos = start + openToken.length;
+      let foundClose = -1;
+      while (searchPos < input.length) {
+        const candidate = lower.indexOf(closePrefix, searchPos);
+        if (candidate === -1) break;
+        let after = candidate + closePrefix.length;
+        while (after < input.length && /\s/.test(lower[after] ?? '')) {
+          after += 1;
+        }
+        if (lower[after] === '>') {
+          foundClose = after + 1;
+          break;
+        }
+        searchPos = candidate + closePrefix.length;
+      }
+      if (foundClose === -1) break;
+      cursor = foundClose;
+    } else {
+      const close = lower.indexOf(closeToken, start + openToken.length);
+      if (close === -1) break;
+      cursor = close + closeToken.length;
+    }
   }
 
   return out.join('');
+}
+
+const SINGLE_CHAR_INLINE_RUN_RE =
+  /(?:<(?:span|b|strong|em|i|u|font|small)\b[^>]*>\s*[A-Za-z0-9-]\s*<\/(?:span|b|strong|em|i|u|font|small)>\s*){2,}/gi;
+const SINGLE_CHAR_INLINE_TAG_RE =
+  /<(?:span|b|strong|em|i|u|font|small)\b[^>]*>\s*([A-Za-z0-9-])\s*<\/(?:span|b|strong|em|i|u|font|small)>/gi;
+
+function collapseTextWhitespace(value: string): string {
+  return value
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function htmlToText(rawHtml: string): string {
@@ -272,14 +364,30 @@ function htmlToText(rawHtml: string): string {
     '</script>',
   );
   const withoutStyles = stripHtmlBlock(withoutScripts, '<style', '</style>');
-  // Remove inline phrasing wrappers without inserting spaces so digit-by-digit
-  // markup like `<span>1</span><span>2</span>...` stays contiguous.
-  const joinedInline = withoutStyles.replace(
-    /<\/?(?:span|b|strong|em|i|u|font|small)\b[^>]*>/gi,
-    '',
+
+  // Preserve line breaks on block boundaries so codes on one line never glue
+  // with footer years on the next line.
+  const withBreaks = withoutStyles.replace(
+    /<(?:br\b[^>]*\/?|\/(?:p|div|tr|li|h[1-6]|section|article|header|footer|table)\b[^>]*)>/gi,
+    '\n',
   );
-  const stripped = joinedInline.replace(/<[^>]+>/g, ' ');
-  return decodeHtml(stripped);
+
+  // Glue adjacent inline tags ONLY when they wrap single-character runs
+  // (e.g. `<span>1</span><span>2</span>...`), while separating normal words
+  // (`<span>Your</span><span>code</span><span>482913</span>`) with spaces.
+  const joinedSingleCharRuns = withBreaks.replace(
+    SINGLE_CHAR_INLINE_RUN_RE,
+    (run) => {
+      const chars: string[] = [];
+      for (const m of run.matchAll(SINGLE_CHAR_INLINE_TAG_RE)) {
+        if (m[1]) chars.push(m[1]);
+      }
+      return ` ${chars.join('')} `;
+    },
+  );
+
+  const stripped = joinedSingleCharRuns.replace(/<[^>]+>/g, ' ');
+  return collapseTextWhitespace(decodeHtml(stripped));
 }
 
 function rawParts(
@@ -299,18 +407,51 @@ function rawParts(
   return chunks;
 }
 
+function normalizeForDedup(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
 function mailHit(value: unknown): MailHit | null {
-  if (!isRecord(value) || typeof value.id !== 'string') return null;
-  const subject = stringField(value, 'subject');
-  const preview = stringField(value, 'preview');
+  if (!isRecord(value) || typeof value.id !== 'string' || !isMailId(value.id)) {
+    return null;
+  }
+  const subject = collapseTextWhitespace(stringField(value, 'subject'));
+  const preview = collapseTextWhitespace(stringField(value, 'preview'));
   const plainParts = rawParts(value, 'textBody');
   const rawHtml = rawParts(value, 'htmlBody')
     .join('\n')
     .slice(0, MAX_BODY_VALUE_BYTES);
-  const plainBody = plainParts.join('\n').slice(0, MAX_BODY_VALUE_BYTES);
-  const text = [subject, preview, plainBody, htmlToText(rawHtml)]
-    .join('\n')
-    .slice(0, MAIL_TEXT_LIMIT);
+  const plainBody = collapseTextWhitespace(
+    plainParts.join('\n').slice(0, MAX_BODY_VALUE_BYTES),
+  );
+  const htmlText = htmlToText(rawHtml);
+
+  // Build deduplicated body text (collapsing whitespace BEFORE slicing to MAIL_TEXT_LIMIT)
+  // so mailNotice does not repeat identical preview + plainBody + htmlText copies.
+  const parts: string[] = [];
+  if (subject.length > 0) parts.push(subject);
+
+  const plainNorm = normalizeForDedup(plainBody);
+  const htmlNorm = normalizeForDedup(htmlText);
+  const previewNorm = normalizeForDedup(preview);
+
+  const previewAlreadyCovered =
+    previewNorm.length === 0 ||
+    (plainNorm.length > 0 && plainNorm.includes(previewNorm)) ||
+    (htmlNorm.length > 0 && htmlNorm.includes(previewNorm)) ||
+    (subject.length > 0 && normalizeForDedup(subject) === previewNorm);
+
+  if (!previewAlreadyCovered) {
+    parts.push(preview);
+  }
+  if (plainBody.length > 0) {
+    parts.push(plainBody);
+  }
+  if (htmlText.length > 0 && htmlNorm !== plainNorm) {
+    parts.push(htmlText);
+  }
+
+  const text = parts.join('\n').slice(0, MAIL_TEXT_LIMIT);
   const snippet = (subject.length > 0 ? subject : preview).slice(0, 180);
   const magicLink = extractMagicLink(`${subject}\n${plainBody}`, rawHtml);
   const { sender, senderEmail } = senderInfoOf(value);
@@ -370,7 +511,13 @@ export function mailFrom(body: unknown): MailHit[] {
 }
 
 async function readJson(response: Response): Promise<unknown> {
-  return (await response.json()) as unknown;
+  try {
+    return (await response.json()) as unknown;
+  } catch {
+    throw new FastmailError('invalid json response', response.status, {
+      preserveSession: response.status >= 500 || response.status === 200,
+    });
+  }
 }
 
 function scrubErrorReason(raw: string, token: string): string {
@@ -396,7 +543,14 @@ async function failedResponse(
   } catch {
     reason = '';
   }
-  return new FastmailError(reason || fallback, response.status);
+  const isRateLimited = response.status === 429 || response.status === 503;
+  const retryAfterMs = isRateLimited
+    ? parseRetryAfterMs(response.headers.get('retry-after'))
+    : null;
+  return new FastmailError(reason || fallback, response.status, {
+    retryAfterMs,
+    preserveSession: isRateLimited,
+  });
 }
 
 function timeoutSignal(): AbortSignal | undefined {
@@ -543,7 +697,7 @@ export async function syncInbox(
           accountId: next.accountId,
           filter: { inMailbox: inboxId, after: afterIso },
           sort: [{ property: 'receivedAt', isAscending: false }],
-          limit: 8,
+          limit: 16,
         },
         'q',
       ],

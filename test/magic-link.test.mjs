@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   extractMagicLink,
   extractMagicLinkFromAnchors,
+  extractMagicLinkFromRoot,
   hasMagicLinkWaitPrompt,
   isMagicLinkWaitText,
   isSafeMagicLink,
@@ -261,6 +262,322 @@ test('isMagicLinkWaitText and hasMagicLinkWaitPrompt recognize email magic-link 
       ),
       false,
     );
+  } finally {
+    globalThis.HTMLElement = prevHtmlElement;
+  }
+});
+
+test('P1 #1: rejects destructive/security-alert links, bare continue-to, and score-1 around-only links', () => {
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://acme.com/session/revoke?token=abc123456">Lock account</a>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://acme.com/auth/deny?token=abc123456">Deny sign in</a>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://acme.com/auth/logout?token=abc123456">Sign out</a>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://acme.com/auth/reset?token=abc123456">Reset password</a>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://acme.com/auth/verify?token=abc123456">Not me</a>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<p>New sign in from Chrome. <a href="https://acme.com/security">Review activity</a></p>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<p>Continue to <a href="https://shop.com/orders/12345">track your shipment</a></p>',
+    ),
+    null,
+  );
+  // Score-1 around-only link must never be returned.
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<p>Sign in to Acme</p><a href="https://acme.com/">Acme</a>',
+    ),
+    null,
+  );
+});
+
+test('P1 #18c: submitMagicLinkPage blocks checkbox/radio/select/contenteditable and refuses bare Continue', () => {
+  const prevHtmlElement = globalThis.HTMLElement;
+  class StubEl {
+    constructor(label, { tagName = 'BUTTON', type = '', attrs = {} } = {}) {
+      this.textContent = label;
+      this.innerText = label;
+      this.tagName = tagName;
+      this.type = type;
+      this._attrs = attrs;
+      this.disabled = false;
+      this.clickedCount = 0;
+      this.shadowRoot = null;
+      this.ownerDocument = null;
+    }
+    hasAttribute(name) {
+      return name in this._attrs;
+    }
+    getAttribute(name) {
+      return this._attrs[name] ?? '';
+    }
+    getClientRects() {
+      return [{ width: 100, height: 36 }];
+    }
+    click() {
+      this.clickedCount += 1;
+    }
+  }
+  globalThis.HTMLElement = StubEl;
+  try {
+    const view = {
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+    };
+    const makeDoc = (buttons, blockers = []) => {
+      const doc = {
+        defaultView: view,
+        querySelectorAll(selector) {
+          if (selector.includes('select') || selector.includes('contenteditable')) {
+            return blockers;
+          }
+          if (selector === 'input[type="password"]') return [];
+          if (selector.includes('button')) return buttons;
+          return [];
+        },
+      };
+      for (const el of [...buttons, ...blockers]) el.ownerDocument = doc;
+      return doc;
+    };
+
+    // Bare "Continue" alone is refused
+    const cont = new StubEl('Continue');
+    assert.equal(submitMagicLinkPage(makeDoc([cont])).clicked, false);
+    assert.equal(cont.clickedCount, 0);
+
+    // Checkbox / radio / select / contenteditable block even auth-specific "Sign in"
+    for (const blocker of [
+      new StubEl('', { tagName: 'INPUT', type: 'checkbox' }),
+      new StubEl('', { tagName: 'INPUT', type: 'radio' }),
+      new StubEl('', { tagName: 'SELECT' }),
+      new StubEl('', { tagName: 'DIV', attrs: { contenteditable: 'true' } }),
+    ]) {
+      const btn = new StubEl('Sign in');
+      assert.equal(submitMagicLinkPage(makeDoc([btn], [blocker])).clicked, false);
+      assert.equal(btn.clickedCount, 0);
+    }
+  } finally {
+    globalThis.HTMLElement = prevHtmlElement;
+  }
+});
+
+test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/control-char checks, wait prompts, and iframe fallback', () => {
+  // Control chars & loopback/private IPs rejected by isSafeMagicLink; >2048 JWT allowed up to 4096
+  assert.equal(
+    isSafeMagicLink('https://auth.acme.com/lo\ngin?token=abc'),
+    false,
+  );
+  assert.equal(
+    isSafeMagicLink('https://127.0.0.1:8443/magic?token=abc123456'),
+    false,
+  );
+  assert.equal(
+    isSafeMagicLink('https://localhost/magic?token=abc123456'),
+    false,
+  );
+  assert.equal(
+    isSafeMagicLink('https://192.168.1.10/magic?token=abc123456'),
+    false,
+  );
+  const longJwt = `https://auth.acme.com/magic?token=${'a'.repeat(2400)}`;
+  assert.equal(isSafeMagicLink(longJwt), true);
+
+  // `>` inside quoted attribute, unquoted href, `&#38;` / `&#x26;`, `<img alt="Sign in">`, `[url]` trailing `]`
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a title="Click -> Sign in" href="https://auth.acme.com/magic?token=abc123456789">Sign in</a>',
+    ),
+    'https://auth.acme.com/magic?token=abc123456789',
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href=https://auth.acme.com/magic?token=abc123456789>Sign in</a>',
+    ),
+    'https://auth.acme.com/magic?token=abc123456789',
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://auth.acme.com/magic?token=abc123&#38;email=a@b.com&#x26;next=/home">Sign in</a>',
+    ),
+    'https://auth.acme.com/magic?token=abc123&email=a@b.com&next=/home',
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2"><img alt="Sign in to Acme" src="btn.png"></a>',
+    ),
+    'https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2',
+  );
+  assert.equal(
+    extractMagicLink('Sign in: [https://auth.acme.com/magic?token=abc123456]'),
+    'https://auth.acme.com/magic?token=abc123456',
+  );
+
+  // Open redirect rejected; ESP click-tracker beats help.acme.com footer; HTML score-1 does not preempt text score-3
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://www.google.com/url?q=https://evil.com/phish&amp;auth=1">Sign in</a>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2">Sign in to Acme</a>' +
+        '<a href="https://help.acme.com/articles/login-security?utm_source=email">Security help</a>',
+    ),
+    'https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2',
+  );
+  assert.equal(
+    extractMagicLink(
+      'Sign in: https://auth.acme.com/magic?token=REALTEXTTOKEN123',
+      '<p>Sign in to Acme</p><a href="https://acme.com/">Acme</a>',
+    ),
+    'https://auth.acme.com/magic?token=REALTEXTTOKEN123',
+  );
+
+  // Curly apostrophe, "Magic link sent!", "We sent an email with a link to sign in."
+  assert.equal(
+    isMagicLinkWaitText('We\u2019ve sent a sign-in link to alice@acme.com'),
+    true,
+  );
+  assert.equal(
+    isMagicLinkWaitText('We sent an email with a link to sign in.'),
+    true,
+  );
+  assert.equal(isMagicLinkWaitText('Magic link sent!'), true);
+
+  // extractMagicLinkFromRoot reads plain-text magic links inside same-origin iframe contentDocument
+  const iframeStub = {
+    tagName: 'IFRAME',
+    shadowRoot: null,
+    contentDocument: {
+      body: {
+        textContent:
+          'Sign in here: https://auth.acme.example/magic?token=IFRAMEPLAIN12345',
+      },
+      querySelectorAll: () => [],
+    },
+  };
+  const rootStub = {
+    textContent: '',
+    querySelectorAll(sel) {
+      if (sel === '*') return [iframeStub];
+      return [];
+    },
+  };
+  assert.equal(
+    extractMagicLinkFromRoot(rootStub),
+    'https://auth.acme.example/magic?token=IFRAMEPLAIN12345',
+  );
+
+  // hasMagicLinkWaitPrompt handles Tailwind leaf <div> cards, Shadow DOM, and portals past 30 nodes
+  const prevHtmlElement = globalThis.HTMLElement;
+  class WaitStubEl {
+    constructor(text, { children = [], shadowRoot = null } = {}) {
+      this.textContent = text;
+      this.children = children;
+      this.shadowRoot = shadowRoot;
+      this.disabled = false;
+      this.ownerDocument = null;
+    }
+    getAttribute() {
+      return null;
+    }
+    hasAttribute() {
+      return false;
+    }
+    getClientRects() {
+      return [{ width: 200, height: 24 }];
+    }
+  }
+  globalThis.HTMLElement = WaitStubEl;
+  try {
+    const view = {
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+    };
+    const fillers = Array.from({ length: 35 }, (_, i) => new WaitStubEl(`Paragraph ${String(i)}`));
+    const portal = new WaitStubEl('We\u2019ve sent a sign-in link to alice@acme.com');
+    const portalDoc = {
+      defaultView: view,
+      querySelectorAll(sel) {
+        if (sel.includes('password')) return [];
+        if (sel.includes('h1')) return [...fillers, portal];
+        return [];
+      },
+    };
+    for (const el of [...fillers, portal]) el.ownerDocument = portalDoc;
+    assert.equal(hasMagicLinkWaitPrompt(portalDoc), true);
+
+    const divCard = new WaitStubEl('Magic link sent!');
+    const divDoc = {
+      defaultView: view,
+      querySelectorAll(sel) {
+        if (sel === 'div, span') return [divCard];
+        return [];
+      },
+    };
+    divCard.ownerDocument = divDoc;
+    assert.equal(hasMagicLinkWaitPrompt(divDoc), true);
+
+    const shadowLeaf = new WaitStubEl('We sent an email with a link to sign in.');
+    const shadowHost = new WaitStubEl('', {
+      shadowRoot: {
+        querySelectorAll(sel) {
+          if (sel === 'div, span') return [shadowLeaf];
+          return [];
+        },
+      },
+    });
+    const shadowDoc = {
+      defaultView: view,
+      querySelectorAll(sel) {
+        if (sel === '*') return [shadowHost];
+        return [];
+      },
+    };
+    shadowHost.ownerDocument = shadowDoc;
+    shadowLeaf.ownerDocument = shadowDoc;
+    assert.equal(hasMagicLinkWaitPrompt(shadowDoc), true);
   } finally {
     globalThis.HTMLElement = prevHtmlElement;
   }

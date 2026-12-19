@@ -95,4 +95,4 @@ Replace the binary path and Chrome extension ID before installing:
   - Firefox: `~/Library/Application Support/Mozilla/NativeMessagingHosts/com.darkfill.companion.json`
   - Zen: `~/Library/Application Support/zen/NativeMessagingHosts/com.darkfill.companion.json`
 
-Firefox/Zen manifests use `"allowed_extensions": ["darkfill@localhost"]`. Chrome manifests use `"allowed_origins": ["chrome-extension://<EXTENSION_ID>/"]`.
+Firefox/Zen manifests use `"allowed_extensions": ["darkfill@localhost", "twofactorninja-pro@dreamcrafted.github.io"]`. Chrome manifests use `"allowed_origins": ["chrome-extension://<EXTENSION_ID>/"]`.

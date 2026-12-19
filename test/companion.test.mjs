@@ -162,3 +162,94 @@ test('classifyNativeDisconnect separates forbidden permission errors and buildNa
     buildNativeHostManifest('firefox', '/usr/local/bin/host', 'bad id with spaces'),
   );
 });
+
+test('P1 #26 & P3: companion validators reject control/BiDi chars, duplicate capabilities, extreme timestamps, UNC/traversal paths, and invalid Firefox IDs', () => {
+  // Control chars & BiDi override rejected across event fields
+  assert.equal(
+    isCompanionCodeEvent({
+      type: 'companion-code',
+      code: '482913',
+      sender: 'Apple\nID',
+      preview: 'Your code is 482913',
+      source: 'imessage',
+    }),
+    false,
+  );
+  assert.equal(
+    isCompanionCodeEvent({
+      type: 'companion-code',
+      code: '482913',
+      sender: 'Apple ID',
+      preview: 'Your code \u202E482913',
+      source: 'imessage',
+    }),
+    false,
+  );
+  assert.equal(
+    isCompanionCodeEvent({
+      type: 'companion-code',
+      code: '482913',
+      sender: 'Apple ID',
+      preview: 'Your code is 482913',
+      source: 'imessage',
+      receivedAt: 1e300,
+    }),
+    false,
+  );
+
+  // Duplicate capabilities rejected
+  assert.equal(
+    isCompanionPongEvent({
+      type: 'companion-pong',
+      version: '1.0.0',
+      platform: 'macos',
+      capabilities: ['imessage', 'imessage'],
+    }),
+    false,
+  );
+  assert.equal(
+    isCompanionStatusReply({
+      enabled: true,
+      state: 'connected',
+      version: '1.0.0',
+      capabilities: ['imessage', 'imessage'],
+      lastError: '',
+    }),
+    false,
+  );
+
+  // UNC paths & traversal rejected
+  assert.throws(() =>
+    buildNativeHostManifest('firefox', '//evil.example/share/host.exe', 'darkfill@localhost'),
+  );
+  assert.throws(() =>
+    buildNativeHostManifest('firefox', '\\\\evil.example\\share\\host.exe', 'darkfill@localhost'),
+  );
+  assert.throws(() =>
+    buildNativeHostManifest('firefox', '/usr/bin/../../../tmp/evil', 'darkfill@localhost'),
+  );
+
+  // Invalid Firefox IDs rejected; Pro Gecko ID & valid UUID accepted
+  assert.throws(() =>
+    buildNativeHostManifest('firefox', '/usr/local/bin/host', '@'),
+  );
+  assert.throws(() =>
+    buildNativeHostManifest('firefox', '/usr/local/bin/host', '{------------------------------------}'),
+  );
+  const proManifest = buildNativeHostManifest(
+    'firefox',
+    '/Applications/Two Factor Ninja Companion.app/Contents/MacOS/darkfill-host',
+    'twofactorninja-pro@dreamcrafted.github.io',
+  );
+  assert.deepEqual(proManifest.allowed_extensions, [
+    'twofactorninja-pro@dreamcrafted.github.io',
+  ]);
+  const uuidManifest = buildNativeHostManifest(
+    'firefox',
+    '/usr/local/bin/host',
+    '{12345678-1234-1234-1234-123456789abc}',
+  );
+  assert.deepEqual(uuidManifest.allowed_extensions, [
+    '{12345678-1234-1234-1234-123456789abc}',
+  ]);
+});

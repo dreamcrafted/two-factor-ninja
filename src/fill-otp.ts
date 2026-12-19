@@ -1,16 +1,18 @@
 import { isOtpCode } from './extract-code';
 
 const HARD_REJECT =
-  /\b(cvv|cvc|csc|card|expir(?:y|ation|es|ed)?|cc\s+exp|exp(?:date|month|year)?|zip|postal|ssn|social\s+security|routing|account\s+number)\b/i;
+  /\b(cvv|cvc|csc|card\s*(?:number|no|num|code|security|cvv|cvc|expir\w*|holder|name)|credit\s+card|debit\s+card|payment\s+card|expir(?:y|ation)\s*(?:date|month|year)?|cc\s+exp|exp\s*(?:date|month|year)|zip(?:\s+code)?|postal(?:\s+code)?|ssn|social\s+security|routing(?:\s+number)?|account\s+number|promo(?:\s+code)?|coupon(?:\s+code)?|discount(?:\s+code)?|referral(?:\s+code)?|voucher(?:\s+code)?|po\s+box)\b/i;
 const CONTACT_REJECT = /\b(phone|mobile|tel(?:ephone)?|email)\b/i;
 const FIELD_HINT =
   /\b(otp|one[-\s]?time|passcode|verification|verify|2fa|mfa|pin|totp|auth(?:entication)?)\b|\bcode\b/i;
 const STRONG_OTP_HINT =
   /\b(otp|one[-\s]?time|passcode|verification\s+code|security\s+code|login\s+code|sign[-\s]?in\s+code|auth(?:entication)?\s+code|2fa|mfa|totp|sms\s+code|confirm(?:ation)?\s+code)\b/i;
 const DIGIT_BOX_HINT =
-  /\b(digit|char|box|otp|one[-\s]?time|passcode|verification|verify|security|2fa|mfa|pin|totp|code)\b/i;
+  /\b(digit|char|otp|one[-\s]?time|passcode|verification(?:\s+code)?|security\s+code|2fa|mfa|pin|totp|auth(?:entication)?\s+code)\b|\bcode\b/i;
 const SUBMIT_REJECT_LABEL =
-  /\b(resend|send\s+again|cancel|back|close|dismiss|skip|log\s*out|sign\s*out)\b/i;
+  /\b(re-?send|send\s+(?:again|a?\s*new\s+code)|new\s+code|request\s+(?:a?\s*new\s+code|again)|another\s+way|other\s+way|different\s+(?:method|way)|use\s+backup|switch\s+method|cancel|back|close|dismiss|skip|log\s*out|sign\s*out|help|need\s+help|trouble)\b/i;
+const CTA_CONFIRM_LABEL =
+  /^(?:verify(?:\s+(?:code|account|now|email|phone))?|submit(?:\s+code)?|confirm(?:\s+(?:code|sign[- ]?in|log[- ]?in))?|continue|next|sign\s*in|log\s*in|authenticate|unlock|validate)$/i;
 
 type OtpField = HTMLInputElement | HTMLTextAreaElement;
 
@@ -22,9 +24,31 @@ function normalizeFieldTokens(text: string): string {
     .trim();
 }
 
+function getRootNodeSafe(element: Element): Node | null {
+  if (typeof element.getRootNode === 'function') {
+    return element.getRootNode();
+  }
+  return null;
+}
+
+function shadowHostOf(node: Node | null): Element | null {
+  if (!node) return null;
+  if (typeof ShadowRoot !== 'undefined' && node instanceof ShadowRoot) {
+    return node.host;
+  }
+  if ('host' in node) {
+    const host = (node as { host?: unknown }).host;
+    if (typeof Element !== 'undefined' && host instanceof Element) {
+      return host;
+    }
+  }
+  return null;
+}
+
 function elementByIdInRoot(element: Element, id: string): Element | null {
-  const root = element.getRootNode();
+  const root = getRootNodeSafe(element);
   if (
+    root &&
     'getElementById' in root &&
     typeof (root as Document | ShadowRoot).getElementById === 'function'
   ) {
@@ -34,8 +58,8 @@ function elementByIdInRoot(element: Element, id: string): Element | null {
   return element.ownerDocument.getElementById(id);
 }
 
-function fieldText(element: OtpField): string {
-  const parts = [
+function elementAttrParts(element: Element): string[] {
+  return [
     element.getAttribute('name') ?? '',
     element.id,
     element.getAttribute('placeholder') ?? '',
@@ -43,6 +67,10 @@ function fieldText(element: OtpField): string {
     element.getAttribute('autocomplete') ?? '',
     element.getAttribute('data-testid') ?? '',
   ];
+}
+
+function fieldText(element: OtpField): string {
+  const parts = elementAttrParts(element);
   const labels = element.labels;
   if (labels) {
     for (const label of labels) parts.push(label.textContent);
@@ -54,11 +82,17 @@ function fieldText(element: OtpField): string {
       parts.push(elementByIdInRoot(element, id)?.textContent ?? '');
     }
   }
+  // Include host attributes when the input is wrapped inside a Shadow DOM
+  // custom element (e.g. <sl-input aria-label="Digit 1">).
+  const host = shadowHostOf(getRootNodeSafe(element));
+  if (host) {
+    parts.push(...elementAttrParts(host));
+  }
   return normalizeFieldTokens(parts.join(' '));
 }
 
 function containerText(scope: ParentNode): string {
-  if (!(scope instanceof Element)) return '';
+  if (typeof Element === 'undefined' || !(scope instanceof Element)) return '';
   const parts = [
     scope.id,
     scope.getAttribute('aria-label') ?? '',
@@ -75,9 +109,15 @@ function containerText(scope: ParentNode): string {
 }
 
 function isOneTime(element: HTMLElement): boolean {
+  const attr = element.getAttribute('autocomplete');
+  if (attr?.trim().toLowerCase().split(/\s+/).includes('one-time-code')) {
+    return true;
+  }
+  const host = shadowHostOf(getRootNodeSafe(element));
+  const hostAttr = host?.getAttribute('autocomplete') ?? '';
   return (
-    (element.getAttribute('autocomplete') ?? '').toLowerCase() ===
-    'one-time-code'
+    hostAttr.length > 0 &&
+    hostAttr.trim().toLowerCase().split(/\s+/).includes('one-time-code')
   );
 }
 
@@ -92,18 +132,55 @@ function isTextLike(element: HTMLInputElement): boolean {
   );
 }
 
+function isInert(element: Element): boolean {
+  let current: Element | null = element;
+  while (current) {
+    if (
+      (typeof current.hasAttribute === 'function' &&
+        current.hasAttribute('inert')) ||
+      (current as { inert?: boolean }).inert === true
+    ) {
+      return true;
+    }
+    const parent: Element | null =
+      (current as { parentElement?: Element | null }).parentElement ?? null;
+    if (parent) {
+      current = parent;
+    } else {
+      current = shadowHostOf(getRootNodeSafe(current));
+    }
+  }
+  return false;
+}
+
 function isVisible(element: HTMLElement): boolean {
   const view = element.ownerDocument.defaultView;
   if (!view) return false;
+  if (isInert(element)) return false;
   const style = view.getComputedStyle(element);
-  if (style.display === 'none' || style.visibility === 'hidden') return false;
-  return element.getClientRects().length > 0;
+  if (
+    style.display === 'none' ||
+    style.visibility === 'hidden' ||
+    style.visibility === 'collapse'
+  ) {
+    return false;
+  }
+  const rects = Array.from(element.getClientRects());
+  for (const rect of rects) {
+    if (rect.width > 0 && rect.height > 0) return true;
+  }
+  return false;
 }
 
-function isElementDisabled(
-  element: HTMLButtonElement | HTMLInputElement,
-): boolean {
-  if (element.disabled) return true;
+function isElementDisabled(element: HTMLElement): boolean {
+  if ((element as { disabled?: boolean }).disabled) return true;
+  if (
+    typeof element.hasAttribute === 'function' &&
+    element.hasAttribute('disabled')
+  ) {
+    return true;
+  }
+  if (element.getAttribute('aria-disabled') === 'true') return true;
   if (typeof element.matches === 'function') {
     try {
       if (element.matches(':disabled')) return true;
@@ -131,6 +208,32 @@ function isNumeric(element: HTMLInputElement): boolean {
   );
 }
 
+function hasStandalonePasswordWord(text: string): boolean {
+  return /\bpassword\b/i.test(text.replace(/one[-\s]?time\s+password/gi, ''));
+}
+
+function isAllowedPasswordOtp(
+  element: HTMLInputElement,
+  text: string,
+  forDigitBox: boolean,
+): boolean {
+  if (element.type.toLowerCase() !== 'password') return true;
+  if (isOneTime(element)) return true;
+  if (forDigitBox && element.maxLength === 1) return true;
+  if (hasStandalonePasswordWord(text)) return false;
+  if (STRONG_OTP_HINT.test(text)) return true;
+  if (forDigitBox) {
+    return (
+      isCompactWidth(element) &&
+      (isNumeric(element) || DIGIT_BOX_HINT.test(text))
+    );
+  }
+  const maxLen = element.maxLength;
+  return (
+    isNumeric(element) && FIELD_HINT.test(text) && maxLen >= 4 && maxLen <= 8
+  );
+}
+
 function isWholeField(
   element: OtpField,
   allowNumberType = true,
@@ -144,15 +247,15 @@ function isWholeField(
   ) {
     return false;
   }
+  const text = fieldText(element);
   if (element instanceof HTMLInputElement) {
     if (!isTextLike(element)) return false;
     if (!allowNumberType && element.type.toLowerCase() === 'number') {
       return false;
     }
-    if (element.type === 'password' && !isOneTime(element)) return false;
+    if (!isAllowedPasswordOtp(element, text, false)) return false;
   }
   if (isOneTime(element)) return true;
-  const text = fieldText(element);
   const strongHint = STRONG_OTP_HINT.test(text);
   const hinted = FIELD_HINT.test(text);
   const maxLen = element.maxLength;
@@ -165,6 +268,12 @@ function isWholeField(
   return (hinted && (shortHinted || numeric)) || (shortStrict && numeric);
 }
 
+function isCompactWidth(element: HTMLInputElement): boolean {
+  const rects = element.getClientRects();
+  const rect = rects[0];
+  return rect !== undefined && rect.width > 0 && rect.width <= 84;
+}
+
 function isDigitBoxBase(
   element: HTMLInputElement,
   allowNumberType = true,
@@ -173,11 +282,12 @@ function isDigitBoxBase(
   if (
     !isTextLike(element) ||
     (!allowNumberType && element.type.toLowerCase() === 'number') ||
-    (element.type === 'password' && !isOneTime(element)) ||
     isRejected(element)
   ) {
     return false;
   }
+  const text = fieldText(element);
+  if (!isAllowedPasswordOtp(element, text, true)) return false;
   return isVisible(element);
 }
 
@@ -192,28 +302,39 @@ function isLooseDigitBox(
   element: HTMLInputElement,
   allowNumberType = true,
 ): boolean {
-  return element.maxLength <= 8 && isDigitBoxBase(element, allowNumberType);
+  if (element.maxLength > 8) return false;
+  if (!isDigitBoxBase(element, allowNumberType)) return false;
+  return element.maxLength === 1 || isCompactWidth(element);
 }
 
-function isCompactWidth(element: HTMLInputElement): boolean {
-  const rects = element.getClientRects();
-  const rect = rects[0];
-  return rect !== undefined && rect.width > 0 && rect.width <= 84;
+function isPasteLeadBox(
+  element: HTMLInputElement,
+  groupLength: number,
+  allowNumberType: boolean,
+): boolean {
+  return (
+    element.maxLength >= 4 &&
+    element.maxLength <= 8 &&
+    element.maxLength >= groupLength &&
+    isDigitBoxBase(element, allowNumberType)
+  );
 }
 
 function parentContainer(node: Node | null): ParentNode | null {
+  const host = shadowHostOf(node);
+  if (host) return host;
   const parent = node?.parentNode ?? null;
   if (!parent) return null;
   if (
-    parent instanceof Element ||
-    (typeof ShadowRoot !== 'undefined' && parent instanceof ShadowRoot)
+    (typeof Element !== 'undefined' && parent instanceof Element) ||
+    shadowHostOf(parent) !== null
   ) {
     return parent;
   }
   return null;
 }
 
-function ancestorScopes(input: HTMLInputElement, maxDepth = 4): ParentNode[] {
+function ancestorScopes(input: HTMLInputElement, maxDepth = 5): ParentNode[] {
   const scopes: ParentNode[] = [];
   let current: Node | null = input;
   for (let depth = 0; depth < maxDepth; depth += 1) {
@@ -225,29 +346,48 @@ function ancestorScopes(input: HTMLInputElement, maxDepth = 4): ParentNode[] {
   return scopes;
 }
 
+function queryInputsDeep(
+  scope: ParentNode,
+  out: HTMLInputElement[] = [],
+  depth = 0,
+): HTMLInputElement[] {
+  if (depth > 3) return out;
+  for (const candidate of scope.querySelectorAll('input')) {
+    if (candidate instanceof HTMLInputElement) {
+      out.push(candidate);
+    }
+  }
+  for (const el of scope.querySelectorAll('*')) {
+    if (el.shadowRoot) {
+      queryInputsDeep(el.shadowRoot, out, depth + 1);
+    }
+  }
+  return out;
+}
+
 function digitGroup(
   input: HTMLInputElement,
   allowNumberType = true,
 ): HTMLInputElement[] | null {
-  const scopes = ancestorScopes(input, 4);
+  const scopes = ancestorScopes(input, 5);
   if (isDigitBox(input, allowNumberType)) {
     for (const scope of scopes) {
-      const boxes = [...scope.querySelectorAll('input')].filter(
-        (candidate): candidate is HTMLInputElement =>
-          candidate instanceof HTMLInputElement &&
-          isDigitBox(candidate, allowNumberType),
+      if (scope === input.ownerDocument.documentElement) break;
+      const boxes = queryInputsDeep(scope).filter((candidate) =>
+        isDigitBox(candidate, allowNumberType),
       );
       if (boxes.length >= 4 && boxes.length <= 8 && boxes.includes(input)) {
         return boxes;
       }
     }
   }
-  if (!isLooseDigitBox(input, allowNumberType)) return null;
+  if (!isDigitBoxBase(input, allowNumberType) || input.maxLength > 8) {
+    return null;
+  }
   for (const scope of scopes) {
     if (scope === input.ownerDocument.documentElement) break;
-    const visibleInputs = [...scope.querySelectorAll('input')].filter(
-      (candidate): candidate is HTMLInputElement =>
-        candidate instanceof HTMLInputElement &&
+    const visibleInputs = queryInputsDeep(scope).filter(
+      (candidate) =>
         !candidate.disabled &&
         !candidate.readOnly &&
         isVisible(candidate) &&
@@ -260,6 +400,26 @@ function digitGroup(
     ) {
       continue;
     }
+
+    // Paste-friendly pattern: boxes[1..n-1] all have maxLength === 1 while
+    // box[0] has maxLength === 4..8 to accept full-code paste (e.g. Venmo).
+    const first = visibleInputs[0];
+    const singleCharCount = visibleInputs.filter(
+      (candidate) => candidate.maxLength === 1,
+    ).length;
+    const isPasteFriendly =
+      first !== undefined &&
+      singleCharCount === visibleInputs.length - 1 &&
+      first.maxLength !== 1 &&
+      isPasteLeadBox(first, visibleInputs.length, allowNumberType) &&
+      visibleInputs
+        .slice(1)
+        .every((candidate) => isDigitBox(candidate, allowNumberType));
+    if (isPasteFriendly) {
+      return visibleInputs;
+    }
+
+    // Otherwise EVERY box in a loose digit group must be single-char or compact-width.
     if (
       !visibleInputs.every((candidate) =>
         isLooseDigitBox(candidate, allowNumberType),
@@ -267,19 +427,24 @@ function digitGroup(
     ) {
       continue;
     }
-    const hasSingleCharBox = visibleInputs.some(
-      (candidate) => candidate.maxLength === 1,
-    );
-    const hasHint =
+
+    const hasExplicitHint =
       FIELD_HINT.test(containerText(scope)) ||
       visibleInputs.some(
         (candidate) =>
-          isOneTime(candidate) || DIGIT_BOX_HINT.test(fieldText(candidate)),
+          isOneTime(candidate) ||
+          STRONG_OTP_HINT.test(fieldText(candidate)) ||
+          DIGIT_BOX_HINT.test(fieldText(candidate)),
       );
-    const allCompactNumeric = visibleInputs.every(
-      (candidate) => isNumeric(candidate) && isCompactWidth(candidate),
+    const hasNumberType = visibleInputs.some(
+      (candidate) => candidate.type.toLowerCase() === 'number',
     );
-    if (hasSingleCharBox || hasHint || allCompactNumeric) {
+    if (hasNumberType) {
+      // Compact type="number" groups (e.g. cart quantities) require an explicit OTP/PIN cue.
+      if (hasExplicitHint) return visibleInputs;
+      continue;
+    }
+    if (hasExplicitHint) {
       return visibleInputs;
     }
   }
@@ -345,18 +510,26 @@ export function shouldRequestSubmit(input: {
 function isSubmitControl(
   element: HTMLButtonElement | HTMLInputElement,
 ): boolean {
-  if (element instanceof HTMLButtonElement) return element.type === 'submit';
+  if (
+    typeof HTMLButtonElement !== 'undefined' &&
+    element instanceof HTMLButtonElement
+  ) {
+    return element.type === 'submit';
+  }
   return element.type === 'submit' || element.type === 'image';
 }
 
-function submitControlLabel(
-  element: HTMLButtonElement | HTMLInputElement,
-): string {
-  const text = element.textContent.trim();
-  if (text.length > 0) return text.replace(/\s+/g, ' ');
-  const value = element.value.trim();
-  if (value.length > 0) return value.replace(/\s+/g, ' ');
-  return (element.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim();
+function submitControlLabel(element: HTMLElement): string {
+  const valueProp = (element as { value?: unknown }).value;
+  const parts = [
+    element.textContent || '',
+    typeof valueProp === 'string' ? valueProp : '',
+    element.getAttribute('aria-label') ?? '',
+    element.getAttribute('title') ?? '',
+  ]
+    .map((part) => part.replace(/\s+/g, ' ').trim())
+    .filter((part) => part.length > 0);
+  return parts.join(' ');
 }
 
 function submitControls(
@@ -365,7 +538,8 @@ function submitControls(
   const visibleSubmitters: (HTMLButtonElement | HTMLInputElement)[] = [];
   for (const element of form.elements) {
     if (
-      (element instanceof HTMLButtonElement ||
+      ((typeof HTMLButtonElement !== 'undefined' &&
+        element instanceof HTMLButtonElement) ||
         element instanceof HTMLInputElement) &&
       isSubmitControl(element) &&
       element.isConnected &&
@@ -381,6 +555,61 @@ function submitControls(
   if (!only || isElementDisabled(only)) return [];
   if (SUBMIT_REJECT_LABEL.test(submitControlLabel(only))) return [];
   return [only];
+}
+
+function queryButtonsDeep(
+  scope: ParentNode,
+  out: HTMLElement[] = [],
+  depth = 0,
+): HTMLElement[] {
+  if (depth > 3) return out;
+  for (const candidate of scope.querySelectorAll(
+    'button, input[type="submit"], input[type="button"], [role="button"]',
+  )) {
+    if (
+      typeof HTMLElement !== 'undefined' &&
+      candidate instanceof HTMLElement
+    ) {
+      out.push(candidate);
+    }
+  }
+  for (const el of scope.querySelectorAll('*')) {
+    if (el.shadowRoot) {
+      queryButtonsDeep(el.shadowRoot, out, depth + 1);
+    }
+  }
+  return out;
+}
+
+function findSingleContainerCta(element: OtpField): HTMLElement | null {
+  if (!(element instanceof HTMLInputElement)) return null;
+  const doc = element.ownerDocument;
+  const scopes = ancestorScopes(element, 5);
+  for (const scope of scopes) {
+    if (scope === doc.documentElement || scope === doc.body) break;
+    const visibleButtons = queryButtonsDeep(scope).filter(
+      (btn) => btn.isConnected && isVisible(btn),
+    );
+    if (visibleButtons.length === 0) continue;
+    const positive: HTMLElement[] = [];
+    let hasAmbiguousOther = false;
+    for (const btn of visibleButtons) {
+      const label = submitControlLabel(btn);
+      if (SUBMIT_REJECT_LABEL.test(label)) continue;
+      if (!isElementDisabled(btn) && CTA_CONFIRM_LABEL.test(label)) {
+        positive.push(btn);
+      } else {
+        hasAmbiguousOther = true;
+      }
+    }
+    if (positive.length === 1 && !hasAmbiguousOther) {
+      return positive[0] ?? null;
+    }
+    if (positive.length > 1 || hasAmbiguousOther) {
+      return null;
+    }
+  }
+  return null;
 }
 
 function keyboardEventCtor(view: Window): typeof KeyboardEvent {
@@ -461,16 +690,33 @@ function submitOwnedForm(element: OtpField): boolean {
 
 function advance(element: OtpField, expected: string): FillOutcome {
   const enter = pressEnter(element);
+  const held = element.isConnected && element.value === expected;
   const form = element.form;
-  const count = form?.isConnected ? submitControls(form).length : 0;
-  const submitted = shouldRequestSubmit({
-    held: element.isConnected && element.value === expected,
-    enterHandled: enter.handled,
-    enabledSubmitters: count,
-  })
-    ? submitOwnedForm(element)
-    : false;
-  return { filled: true, enter: enter.pressed, submitted };
+  if (form?.isConnected) {
+    const count = submitControls(form).length;
+    const submitted = shouldRequestSubmit({
+      held,
+      enterHandled: enter.handled,
+      enabledSubmitters: count,
+    })
+      ? submitOwnedForm(element)
+      : false;
+    return { filled: true, enter: enter.pressed, submitted };
+  }
+  // Safe single-CTA fallback for non-<form> SPA / Shadow DOM OTP containers.
+  const cta = findSingleContainerCta(element);
+  if (
+    cta &&
+    shouldRequestSubmit({
+      held,
+      enterHandled: enter.handled,
+      enabledSubmitters: 1,
+    })
+  ) {
+    cta.click();
+    return { filled: true, enter: enter.pressed, submitted: true };
+  }
+  return { filled: true, enter: enter.pressed, submitted: false };
 }
 
 function setValue(element: OtpField, value: string): void {
@@ -541,26 +787,33 @@ function writeGroup(
   return advance(last, last.value);
 }
 
-function emptyGroups(
+function collectGroups(
   boxes: HTMLInputElement[],
   code: string,
   allowNumberType: boolean,
-): HTMLInputElement[][] {
+): {
+  matchingEmpty: HTMLInputElement[][];
+  allGroupedInputs: Set<HTMLInputElement>;
+} {
   const seen = new Set<HTMLInputElement>();
-  const groups: HTMLInputElement[][] = [];
+  const allGroupedInputs = new Set<HTMLInputElement>();
+  const matchingEmpty: HTMLInputElement[][] = [];
   for (const box of boxes) {
     if (seen.has(box)) continue;
     const group = digitGroup(box, allowNumberType);
     if (!group) continue;
-    for (const item of group) seen.add(item);
+    for (const item of group) {
+      seen.add(item);
+      allGroupedInputs.add(item);
+    }
     if (
       group.length === code.length &&
       group.every((item) => item.value.length === 0)
     ) {
-      groups.push(group);
+      matchingEmpty.push(group);
     }
   }
-  return groups;
+  return { matchingEmpty, allGroupedInputs };
 }
 
 export function hasOtpField(doc: Document): boolean {
@@ -579,7 +832,8 @@ export function hasOtpField(doc: Document): boolean {
     if (
       element instanceof HTMLInputElement &&
       !seenBoxes.has(element) &&
-      isLooseDigitBox(element)
+      isDigitBoxBase(element) &&
+      element.maxLength <= 8
     ) {
       const group = digitGroup(element);
       if (group) return true;
@@ -603,8 +857,9 @@ export function fillOtp(
   if (active instanceof HTMLInputElement) {
     const group = digitGroup(active, allowNumberType);
     if (group) {
-      const outcome = writeGroup(group, code, autoSubmit);
-      if (outcome.filled) return outcome;
+      // Never fall through to writeWhole when focused inside a digit group
+      // (e.g. length mismatch between a 4-box PIN and a 6-digit code).
+      return writeGroup(group, code, autoSubmit);
     }
     if (isWholeField(active, allowNumberType, true)) {
       const outcome = writeWhole(active, code, autoSubmit);
@@ -622,7 +877,8 @@ export function fillOtp(
   walkFields(doc, (element) => {
     if (
       element instanceof HTMLInputElement &&
-      isLooseDigitBox(element, allowNumberType)
+      isDigitBoxBase(element, allowNumberType) &&
+      element.maxLength <= 8
     ) {
       boxes.push(element);
     }
@@ -632,21 +888,40 @@ export function fillOtp(
     return false;
   });
 
-  const groups = emptyGroups(boxes, code, allowNumberType);
-  if (groups.length === 1) {
-    const group = groups[0];
+  const { matchingEmpty, allGroupedInputs } = collectGroups(
+    boxes,
+    code,
+    allowNumberType,
+  );
+  if (matchingEmpty.length === 1) {
+    const group = matchingEmpty[0];
     if (group) return writeGroup(group, code, autoSubmit);
   }
-  const groupedInputs = new Set<HTMLInputElement>(groups.flat());
   const emptyWhole = whole.filter(
     (element) =>
-      !(element instanceof HTMLInputElement && groupedInputs.has(element)) &&
+      !(element instanceof HTMLInputElement && allGroupedInputs.has(element)) &&
       element.value.length === 0 &&
       (element.maxLength < 0 || element.maxLength >= code.length),
   );
-  if (groups.length === 0 && emptyWhole.length === 1) {
-    const field = emptyWhole[0];
-    if (field) return writeWhole(field, code, autoSubmit);
+  if (matchingEmpty.length === 0) {
+    if (emptyWhole.length === 1) {
+      const field = emptyWhole[0];
+      if (field) return writeWhole(field, code, autoSubmit);
+    }
+    if (emptyWhole.length > 1) {
+      // Prioritize explicit autocomplete="one-time-code" or strong OTP hint
+      // over unrelated heuristic matches.
+      const explicitOneTime = emptyWhole.filter((field) => isOneTime(field));
+      if (explicitOneTime.length === 1 && explicitOneTime[0]) {
+        return writeWhole(explicitOneTime[0], code, autoSubmit);
+      }
+      const strongHinted = emptyWhole.filter((field) =>
+        STRONG_OTP_HINT.test(fieldText(field)),
+      );
+      if (strongHinted.length === 1 && strongHinted[0]) {
+        return writeWhole(strongHinted[0], code, autoSubmit);
+      }
+    }
   }
   return idle(false);
 }

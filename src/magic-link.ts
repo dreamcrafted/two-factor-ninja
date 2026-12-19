@@ -1,3 +1,4 @@
+import { isLocalOrIpHost } from './domain-match';
 import { hasOtpField } from './fill-otp';
 
 const NOISE_DOMAINS = [
@@ -9,32 +10,71 @@ const NOISE_DOMAINS = [
   'youtube.com',
 ] as const;
 
+const NOISE_HOST_PREFIXES = [
+  'status.',
+  'help.',
+  'docs.',
+  'blog.',
+  'support.',
+  'community.',
+  'learn.',
+  'kb.',
+] as const;
+
 const NOISE_PATH =
-  /\/(?:unsubscribe|privacy|terms|support|help|preferences|settings)\b|\.(?:png|jpe?g|gif|svg|css|js|ico|woff2?)$/i;
+  /\/(?:unsubscribe|privacy|terms|support|help|preferences|settings|articles?|blog|docs|faq|guide|changelog|learn)\b|\.(?:png|jpe?g|gif|svg|css|js|ico|woff2?)$/i;
+
+const DESTRUCTIVE_URL_PATH =
+  /\/(?:revoke|deny|reject|block|lock|freeze|suspend|disable|logout|log[-_]?out|sign[-_]?out|signout|cancel|opt[-_]?out|optout|reset(?:[-_]?password)?|password[-_]?reset|forgot[-_]?password|change[-_]?password|delete[-_]?account|deactivate|close[-_]?account|report|flag|abuse|dispute|security[-_]?alert|activity)\b|[?&](?:action|op|intent|mode|type)=(?:revoke|deny|reject|block|lock|logout|signout|cancel|optout|reset|delete|report)\b/i;
+
+const DESTRUCTIVE_TEXT =
+  /\b(?:revoke|deny|reject|block|lock(?:\s+(?:my|your|the)?\s*account)?|freeze|suspend|log\s*out|sign\s*out|cancel|opt\s*out|unsubscribe|reset(?:\s+(?:my|your)?\s*password)?|not\s+me|wasn['\u2019]?t\s+me|didn['\u2019]?t\s+(?:request|sign\s*in|authorize)|was\s+not\s+me|review\s+(?:activity|security|devices?|sessions?)|secure\s+(?:my|your)\s+account|report\s+(?:this|suspicious|fraud|phishing)|manage\s+(?:devices?|sessions?|preferences)|track\s+(?:your\s+)?(?:order|shipment|package)|view\s+(?:order|receipt|invoice))\b/i;
+
+const OPEN_REDIRECT_PATH_RE =
+  /^\/(?:url|redirect|redir|out|goto|away|exit|leave|external)\b/i;
+const OPEN_REDIRECT_PARAMS = [
+  'q',
+  'url',
+  'u',
+  'to',
+  'dest',
+  'target',
+  'redirect',
+  'redirect_uri',
+  'next',
+  'continue',
+  'return',
+  'return_to',
+  'r',
+] as const;
 
 const AUTH_URL =
   /(?:login|signin|sign-in|sign_in|auth|magic|verify|confirm|callback|sso|session|token|one[-_]?time|email[-_]?link|passwordless)/i;
 
 const AUTH_TEXT =
-  /(?:sign\s+in|log\s+in|magic\s+link|verify\s+your\s+email|confirm\s+your\s+email|one-click|continue\s+to)/i;
+  /(?:sign\s+in|log\s+in|magic\s+link|verify\s+(?:your\s+)?email|confirm\s+(?:your\s+)?(?:email|sign[-\s]?in|log[-\s]?in)|one-click\s+(?:sign[-\s]?in|log[-\s]?in|login)|complete\s+(?:sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace)/i;
 
-const BARE_URL_RE = /https:\/\/[^\s<>"')]+/gi;
+const BARE_URL_RE = /https:\/\/[^\s<>"')\]}]+/gi;
 
+// Require explicit auth-specific confirmation text (no bare "Continue").
 const CONFIRM_LABEL_RE =
-  /^(?:sign\s*in|log\s*in|continue|verify(?:\s+(?:email|account|sign[- ]?in))?|confirm(?:\s+(?:sign[- ]?in|log[- ]?in|email))?|complete\s+(?:sign[- ]?in|log[- ]?in)|yes,?\s*(?:sign\s*in|continue|it'?s\s+me))$/i;
+  /^(?:sign\s*in|log\s*in|continue\s+(?:to\s+(?:sign\s*in|log\s*in)|sign\s*in|log\s*in)|verify(?:\s+(?:email|account|sign[- ]?in|log[- ]?in))?|confirm(?:\s+(?:sign[- ]?in|log[- ]?in|email|login))?|complete\s+(?:sign[- ]?in|log[- ]?in)|yes,?\s*(?:sign\s*in|it['\u2019]?s\s+me))$/i;
 
-const BLOCKING_INPUT_TYPES = new Set([
-  '',
-  'text',
-  'email',
-  'password',
-  'tel',
-  'number',
-  'search',
-  'url',
+// Generic action labels that make a page ambiguous when paired with an auth confirm button.
+const AMBIGUOUS_CONFIRM_LABEL_RE =
+  /^(?:continue|next|proceed|submit|accept|agree|allow|approve|confirm)$/i;
+
+const NON_BLOCKING_INPUT_TYPES = new Set([
+  'hidden',
+  'submit',
+  'button',
+  'image',
+  'reset',
 ]);
 
+const MAX_RAW_HTML_CHARS = 262_144;
 const MAX_HTML_SCAN_CHARS = 65_536;
+const MAX_MAGIC_LINK_LEN = 4096;
 
 export interface MagicAnchorCandidate {
   href: string;
@@ -42,8 +82,24 @@ export interface MagicAnchorCandidate {
   around?: string;
 }
 
+function hasAsciiControlChar(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
 export function isSafeMagicLink(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 2048) {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > MAX_MAGIC_LINK_LEN
+  ) {
+    return false;
+  }
+  // Reject embedded CR/LF/TAB or ASCII control chars before WHATWG URL strips them.
+  if (hasAsciiControlChar(value)) {
     return false;
   }
   let url: URL;
@@ -52,12 +108,19 @@ export function isSafeMagicLink(value: unknown): value is string {
   } catch {
     return false;
   }
-  return (
-    url.protocol === 'https:' &&
-    url.username.length === 0 &&
-    url.password.length === 0 &&
-    url.hostname.length > 0
-  );
+  if (
+    url.protocol !== 'https:' ||
+    url.username.length > 0 ||
+    url.password.length > 0 ||
+    url.hostname.length === 0
+  ) {
+    return false;
+  }
+  // Never auto-accept loopback, localhost, RFC1918, ULA, or link-local hosts.
+  if (isLocalOrIpHost(url.hostname) || url.hostname === '0.0.0.0') {
+    return false;
+  }
+  return true;
 }
 
 export function magicLinkHost(value: string): string {
@@ -68,35 +131,90 @@ export function magicLinkHost(value: string): string {
   }
 }
 
+const NAMED_BASIC_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&',
+  quot: '"',
+  apos: "'",
+  lt: '<',
+  gt: '>',
+  nbsp: ' ',
+};
+
 function decodeBasicEntities(value: string): string {
   return value.replace(
-    /&(?:amp|quot|lt|gt|apos|#39);/gi,
-    (entity) =>
-      ({
-        '&amp;': '&',
-        '&quot;': '"',
-        '&#39;': "'",
-        '&apos;': "'",
-        '&lt;': '<',
-        '&gt;': '>',
-      })[entity.toLowerCase()] ?? entity,
+    /&(?:#(\d{1,5})|#x([0-9a-f]{1,4})|([a-z]+));/gi,
+    (
+      entity,
+      dec: string | undefined,
+      hex: string | undefined,
+      name: string | undefined,
+    ) => {
+      if (dec !== undefined) {
+        const code = Number(dec);
+        if (code >= 32 && code <= 126) return String.fromCodePoint(code);
+        return entity;
+      }
+      if (hex !== undefined) {
+        const code = Number.parseInt(hex, 16);
+        if (code >= 32 && code <= 126) return String.fromCodePoint(code);
+        return entity;
+      }
+      if (name !== undefined) {
+        const key = name.toLowerCase();
+        if (Object.hasOwn(NAMED_BASIC_ENTITIES, key)) {
+          return NAMED_BASIC_ENTITIES[key] ?? entity;
+        }
+      }
+      return entity;
+    },
   );
 }
 
-function stripTags(value: string): string {
-  return value
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+function stripTagsWithAlt(value: string): string {
+  // Preserve <img alt="Sign in"> labels before stripping HTML tags.
+  const withImgAlt = value.replace(
+    /<img\b[^>]*\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))[^>]*>/gi,
+    (
+      _m,
+      dq: string | undefined,
+      sq: string | undefined,
+      uq: string | undefined,
+    ) => ` ${dq ?? sq ?? uq ?? ''} `,
+  );
+  return decodeBasicEntities(
+    withImgAlt
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
 }
 
 function cleanTrailingPunctuation(url: string): string {
-  return url.replace(/[.,;!?]+$/, '');
+  return url.replace(/[.,;!?)\]}>]+$/, '');
+}
+
+function isOpenRedirect(parsed: URL): boolean {
+  if (!OPEN_REDIRECT_PATH_RE.test(parsed.pathname)) return false;
+  for (const param of OPEN_REDIRECT_PARAMS) {
+    const val = parsed.searchParams.get(param);
+    if (!val || !/^https?:\/\//i.test(val.trim())) continue;
+    try {
+      const target = new URL(val.trim());
+      if (target.hostname.toLowerCase() !== parsed.hostname.toLowerCase()) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isNoiseUrl(parsed: URL): boolean {
   const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
-  if (host.startsWith('status.')) return true;
+  if (NOISE_HOST_PREFIXES.some((prefix) => host.startsWith(prefix))) {
+    return true;
+  }
   if (
     NOISE_DOMAINS.some(
       (domain) => host === domain || host.endsWith(`.${domain}`),
@@ -104,12 +222,26 @@ function isNoiseUrl(parsed: URL): boolean {
   ) {
     return true;
   }
-  return NOISE_PATH.test(parsed.pathname);
+  if (NOISE_PATH.test(parsed.pathname)) return true;
+  if (DESTRUCTIVE_URL_PATH.test(`${parsed.pathname}${parsed.search}`)) {
+    return true;
+  }
+  if (isOpenRedirect(parsed)) return true;
+  return false;
+}
+
+function hasNonMarketingQueryParam(parsed: URL): boolean {
+  for (const [key] of parsed.searchParams) {
+    if (!/^utm_/i.test(key) && key.toLowerCase() !== 'ref') {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
  * Scores a candidate magic link:
- * 0 = reject, 1 = context-only, 2 = anchor label auth intent,
+ * 0 = reject, 1 = context-only (never returned), 2 = anchor label auth intent,
  * 3 = auth URL with token/query, 4 = auth URL + anchor label auth intent.
  */
 function scoreAuthCandidate(
@@ -121,10 +253,14 @@ function scoreAuthCandidate(
   const parsed = new URL(rawUrl);
   if (isNoiseUrl(parsed)) return 0;
 
+  if (anchorText.length > 0 && DESTRUCTIVE_TEXT.test(anchorText)) {
+    return 0;
+  }
+
   const pathAndQuery = `${parsed.pathname}${parsed.search}`;
   let hasAuthUrl = false;
   if (AUTH_URL.test(pathAndQuery)) {
-    if (parsed.search.length >= 2) {
+    if (hasNonMarketingQueryParam(parsed)) {
       hasAuthUrl = true;
     } else {
       const segments = parsed.pathname.split('/').filter((s) => s.length > 0);
@@ -147,13 +283,85 @@ interface ParsedHtmlAnchor {
   around: string;
 }
 
+function stripBlockTagLinear(
+  input: string,
+  tagName: 'style' | 'script',
+): string {
+  const lower = input.toLowerCase();
+  const openToken = `<${tagName}`;
+  const closePrefix = `</${tagName}`;
+  const out: string[] = [];
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    const start = lower.indexOf(openToken, cursor);
+    if (start === -1) {
+      out.push(input.slice(cursor));
+      break;
+    }
+    const boundary = lower[start + openToken.length] ?? '';
+    if (
+      boundary !== ' ' &&
+      boundary !== '\t' &&
+      boundary !== '\n' &&
+      boundary !== '\r' &&
+      boundary !== '>' &&
+      boundary !== '/'
+    ) {
+      out.push(input.slice(cursor, start + openToken.length));
+      cursor = start + openToken.length;
+      continue;
+    }
+    out.push(input.slice(cursor, start), ' ');
+    let searchPos = start + openToken.length;
+    let foundClose = -1;
+    while (searchPos < input.length) {
+      const candidate = lower.indexOf(closePrefix, searchPos);
+      if (candidate === -1) break;
+      let after = candidate + closePrefix.length;
+      while (after < input.length && /\s/.test(lower[after] ?? '')) {
+        after += 1;
+      }
+      if (lower[after] === '>') {
+        foundClose = after + 1;
+        break;
+      }
+      searchPos = candidate + closePrefix.length;
+    }
+    if (foundClose === -1) break;
+    cursor = foundClose;
+  }
+
+  return out.join('');
+}
+
+function findTagCloseQuoteAware(html: string, start: number): number {
+  let quote: '"' | "'" | null = null;
+  for (let i = start; i < html.length; i += 1) {
+    const ch = html[i];
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /**
- * Linear-time O(N) HTML anchor scanner that avoids ReDoS on unclosed `<a` tags
- * and strictly parses the `href` attribute (ignoring `data-href` etc.) with
- * matching quote delimiters.
+ * Linear-time O(N) HTML anchor scanner that avoids ReDoS on unclosed `<a` tags,
+ * strips `<style>`/`<script>` before slicing, handles `>` inside quoted attrs,
+ * supports quoted and unquoted `href`, and preserves `<img alt>` labels.
  */
 function scanHtmlAnchors(rawHtml: string): ParsedHtmlAnchor[] {
-  const html = rawHtml.slice(0, MAX_HTML_SCAN_CHARS);
+  const bounded = rawHtml.slice(0, MAX_RAW_HTML_CHARS);
+  const cleaned = stripBlockTagLinear(
+    stripBlockTagLinear(bounded, 'style'),
+    'script',
+  );
+  const html = cleaned.slice(0, MAX_HTML_SCAN_CHARS);
   const lower = html.toLowerCase();
   const results: ParsedHtmlAnchor[] = [];
   let cursor = 0;
@@ -172,19 +380,25 @@ function scanHtmlAnchors(rawHtml: string): ParsedHtmlAnchor[] {
       cursor = open + 2;
       continue;
     }
-    const tagEnd = html.indexOf('>', open + 2);
+    const tagEnd = findTagCloseQuoteAware(html, open + 2);
     if (tagEnd === -1) break;
     const close = lower.indexOf('</a>', tagEnd + 1);
     const bodyEnd = close === -1 ? Math.min(html.length, tagEnd + 512) : close;
     const nextCursor = close === -1 ? tagEnd + 1 : close + 4;
 
     const attrs = html.slice(open + 2, tagEnd);
-    const hrefMatch = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
-    const rawHref = (hrefMatch?.[1] ?? hrefMatch?.[2] ?? '').trim();
+    const hrefMatch =
+      /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+))/i.exec(attrs);
+    const rawHref = (
+      hrefMatch?.[1] ??
+      hrefMatch?.[2] ??
+      hrefMatch?.[3] ??
+      ''
+    ).trim();
     if (/^https:\/\//i.test(rawHref)) {
       const href = decodeBasicEntities(rawHref);
-      const text = stripTags(html.slice(tagEnd + 1, bodyEnd));
-      const around = stripTags(
+      const text = stripTagsWithAlt(html.slice(tagEnd + 1, bodyEnd));
+      const around = stripTagsWithAlt(
         html.slice(
           Math.max(0, open - 100),
           Math.min(html.length, nextCursor + 100),
@@ -205,13 +419,12 @@ export function extractMagicLink(text: string, html = ''): string | null {
   if (html.length > 0) {
     for (const anchor of scanHtmlAnchors(html)) {
       const score = scoreAuthCandidate(anchor.href, anchor.text, anchor.around);
-      if (score > bestScore) {
+      if (score >= 2 && score > bestScore) {
         bestScore = score;
         bestHref = anchor.href;
         if (bestScore === 4) return bestHref;
       }
     }
-    if (bestHref) return bestHref;
   }
 
   const boundedText = text.slice(0, MAX_HTML_SCAN_CHARS);
@@ -222,7 +435,7 @@ export function extractMagicLink(text: string, html = ''): string | null {
       .slice(Math.max(0, idx - 100), idx + match[0].length + 100)
       .replace(/\s+/g, ' ');
     const score = scoreAuthCandidate(candidate, '', around);
-    if (score > bestScore) {
+    if (score >= 2 && score > bestScore) {
       bestScore = score;
       bestHref = candidate;
       if (bestScore >= 3) return bestHref;
@@ -243,26 +456,53 @@ export function extractMagicLinkFromAnchors(
     const trimmed = anchor.href.trim();
     const href = options.fromDom ? trimmed : decodeBasicEntities(trimmed);
     const score = scoreAuthCandidate(href, anchor.text, anchor.around ?? '');
-    if (score > bestScore) {
+    if (score >= 2 && score > bestScore) {
       bestScore = score;
       bestHref = href;
       if (bestScore === 4) return bestHref;
     }
   }
-  if (bestHref) return bestHref;
-  return fallbackText.length > 0 ? extractMagicLink(fallbackText) : null;
+  if (bestHref && bestScore >= 3) return bestHref;
+  if (fallbackText.length > 0) {
+    const fromText = extractMagicLink(fallbackText);
+    if (fromText) {
+      // Only prefer fallbackText when it beats our best anchor score.
+      const textScore = scoreAuthCandidate(fromText, '', '');
+      if (textScore > bestScore) return fromText;
+    }
+  }
+  return bestHref;
 }
 
-function collectAnchorsFromNode(
+function anchorTextFromDom(anchor: Element): string {
+  const direct = (anchor.textContent || '').replace(/\s+/g, ' ').trim();
+  if (direct.length > 0) return direct;
+  const imgAlts: string[] = [];
+  for (const img of anchor.querySelectorAll('img[alt]')) {
+    const alt = (img.getAttribute('alt') ?? '').replace(/\s+/g, ' ').trim();
+    if (alt.length > 0) imgAlts.push(alt);
+  }
+  if (imgAlts.length > 0) return imgAlts.join(' ');
+  return (
+    anchor.getAttribute('aria-label') ??
+    anchor.getAttribute('title') ??
+    ''
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function collectAnchorsAndTextFromNode(
   root: ParentNode,
   out: MagicAnchorCandidate[],
+  textChunks: string[],
   depth = 0,
 ): void {
   if (depth > 2) return;
   for (const anchor of root.querySelectorAll('a[href]')) {
     const href = (anchor.getAttribute('href') ?? '').trim();
     if (!/^https:\/\//i.test(href)) continue;
-    const text = anchor.textContent.replace(/\s+/g, ' ').trim();
+    const text = anchorTextFromDom(anchor);
     const around = (anchor.parentElement?.textContent ?? '')
       .replace(/\s+/g, ' ')
       .trim()
@@ -271,12 +511,26 @@ function collectAnchorsFromNode(
   }
   for (const el of root.querySelectorAll('*')) {
     if (el.shadowRoot) {
-      collectAnchorsFromNode(el.shadowRoot, out, depth + 1);
+      const shadowText = (el.shadowRoot.textContent || '').trim();
+      if (shadowText.length > 0) textChunks.push(shadowText);
+      collectAnchorsAndTextFromNode(el.shadowRoot, out, textChunks, depth + 1);
     }
     if (el.tagName === 'IFRAME') {
       try {
         const frameDoc = (el as HTMLIFrameElement).contentDocument;
-        if (frameDoc) collectAnchorsFromNode(frameDoc, out, depth + 1);
+        if (frameDoc) {
+          const docNode = frameDoc as {
+            body?: { textContent?: string | null } | null;
+            documentElement?: { textContent?: string | null } | null;
+          };
+          const frameText = (
+            docNode.body?.textContent ??
+            docNode.documentElement?.textContent ??
+            ''
+          ).trim();
+          if (frameText.length > 0) textChunks.push(frameText);
+          collectAnchorsAndTextFromNode(frameDoc, out, textChunks, depth + 1);
+        }
       } catch {
         // Cross-origin iframes cannot be read directly.
       }
@@ -289,11 +543,15 @@ export function extractMagicLinkFromRoot(
   fallbackText = '',
 ): string | null {
   const anchors: MagicAnchorCandidate[] = [];
-  collectAnchorsFromNode(root, anchors);
-  const combinedFallback =
+  const nestedText: string[] = [];
+  collectAnchorsAndTextFromNode(root, anchors, nestedText);
+  const rootText =
     fallbackText.length > 0
       ? fallbackText
       : ((root as { textContent?: string | null }).textContent ?? '');
+  const combinedFallback = [rootText, ...nestedText]
+    .filter((chunk) => chunk.length > 0)
+    .join('\n');
   return extractMagicLinkFromAnchors(anchors, combinedFallback, {
     fromDom: true,
   });
@@ -304,16 +562,29 @@ function isControlVisible(element: HTMLElement): boolean {
   if (!view) return false;
   if (typeof view.getComputedStyle === 'function') {
     const style = view.getComputedStyle(element);
-    if (style.display === 'none' || style.visibility === 'hidden') {
+    if (
+      style.display === 'none' ||
+      style.visibility === 'hidden' ||
+      style.visibility === 'collapse'
+    ) {
       return false;
     }
   }
-  return element.getClientRects().length > 0;
+  const rects = Array.from(element.getClientRects());
+  for (const rect of rects) {
+    if (rect.width > 0 && rect.height > 0) return true;
+  }
+  return false;
 }
 
 function isControlDisabled(element: HTMLElement): boolean {
   if (element.getAttribute('aria-disabled') === 'true') return true;
-  if (element.hasAttribute('disabled')) return true;
+  if (
+    typeof element.hasAttribute === 'function' &&
+    element.hasAttribute('disabled')
+  ) {
+    return true;
+  }
   return Boolean((element as { disabled?: boolean }).disabled);
 }
 
@@ -329,20 +600,36 @@ function controlLabel(element: HTMLElement): string {
 
 function isBlockingInput(element: HTMLElement): boolean {
   if (isControlDisabled(element) || !isControlVisible(element)) return false;
+  const rawTag = (element as { tagName?: unknown }).tagName;
+  const tag = typeof rawTag === 'string' ? rawTag.toUpperCase() : '';
+  if (tag === 'SELECT' || tag === 'TEXTAREA') return true;
+  const ce = (element.getAttribute('contenteditable') ?? '').toLowerCase();
+  if (
+    ce === 'true' ||
+    ce === 'plaintext-only' ||
+    (typeof element.hasAttribute === 'function' &&
+      element.hasAttribute('contenteditable') &&
+      ce !== 'false')
+  ) {
+    return true;
+  }
   const typeProp = (element as { type?: unknown }).type;
   const rawType = (
     typeof typeProp === 'string'
       ? typeProp
       : (element.getAttribute('type') ?? '')
   ).toLowerCase();
-  return BLOCKING_INPUT_TYPES.has(rawType);
+  return !NON_BLOCKING_INPUT_TYPES.has(rawType);
 }
 
 function inspectConfirmTree(
   root: ParentNode,
   out: HTMLElement[],
+  state: { ambiguousCount: number },
 ): { blocked: boolean } {
-  for (const input of root.querySelectorAll('input, textarea')) {
+  for (const input of root.querySelectorAll(
+    'input, textarea, select, [contenteditable]',
+  )) {
     if (
       typeof HTMLElement !== 'undefined' &&
       input instanceof HTMLElement &&
@@ -372,14 +659,17 @@ function inspectConfirmTree(
         continue;
       }
       const label = controlLabel(candidate);
-      if (label.length > 0 && CONFIRM_LABEL_RE.test(label)) {
+      if (label.length === 0) continue;
+      if (CONFIRM_LABEL_RE.test(label)) {
         out.push(candidate);
+      } else if (AMBIGUOUS_CONFIRM_LABEL_RE.test(label)) {
+        state.ambiguousCount += 1;
       }
     }
   }
   for (const el of root.querySelectorAll('*')) {
     if (el.shadowRoot) {
-      if (inspectConfirmTree(el.shadowRoot, out).blocked) {
+      if (inspectConfirmTree(el.shadowRoot, out, state).blocked) {
         return { blocked: true };
       }
     }
@@ -392,10 +682,14 @@ export function findMagicConfirmButton(doc: Document): HTMLElement | null {
     return null;
   }
   const matches: HTMLElement[] = [];
-  if (inspectConfirmTree(doc, matches).blocked) {
+  const state = { ambiguousCount: 0 };
+  if (inspectConfirmTree(doc, matches, state).blocked) {
     return null;
   }
-  return matches.length === 1 ? (matches[0] ?? null) : null;
+  if (matches.length !== 1 || state.ambiguousCount > 0) {
+    return null;
+  }
+  return matches[0] ?? null;
 }
 
 export function submitMagicLinkPage(doc: Document): {
@@ -410,7 +704,7 @@ export function submitMagicLinkPage(doc: Document): {
 }
 
 const MAGIC_WAIT_SENT_RE =
-  /\b(?:(?:we(?:'ve|\s+have)?|just)\s+(?:sent|emailed)\s+(?:you\s+)?(?:a|the)\s+(?:[\w-]+\s+){0,2}link|(?:sign[-\s]?in|log[-\s]?in|login|magic|verification|confirmation|temporary|one[-\s]?time)\s+link\s+(?:was|has\s+been)\s+sent|sent\s+(?:you\s+)?a\s+(?:[\w-]+\s+){0,2}link\s+to\b)/i;
+  /\b(?:(?:we(?:'ve|\s+have)?|just)\s+(?:sent|emailed)\s+(?:you\s+)?(?:an?\s+email\s+with\s+)?(?:a|the)\s+(?:[\w-]+\s+){0,3}link|(?:sign[-\s]?in|log[-\s]?in|login|magic|verification|confirmation|temporary|one[-\s]?time)\s+link\s+(?:was\s+|has\s+been\s+)?sent\b|sent\s+(?:you\s+)?a\s+(?:[\w-]+\s+){0,3}link\s+to\b)/i;
 
 const MAGIC_WAIT_CLICK_RE =
   /\b(?:click|open|follow|tap)\s+(?:the|that|it)\b[^.!?\n]{0,80}\b(?:email|inbox|sign\s*in|log\s*in|login|continue|verify)\b/i;
@@ -421,10 +715,13 @@ const MAGIC_WAIT_LINK_CUE_RE =
   /\b(?:magic\s+link|(?:sign[-\s]?in|log[-\s]?in|login|verification|confirmation|one[-\s]?time)\s+link|link\s+(?:we\s+sent|sent\s+to|in\s+your\s+(?:email|inbox)|to\s+(?:sign\s*in|log\s*in|login|continue|verify)))\b/i;
 
 export function isMagicLinkWaitText(text: string): boolean {
-  const normalized = text.replace(/\s+/g, ' ').trim();
+  const normalized = text
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
   if (normalized.length < 12 || normalized.length > 2_400) return false;
   if (MAGIC_WAIT_SENT_RE.test(normalized)) {
-    return /\b(?:email|inbox|sign\s*in|log\s*in|login|magic|verify|verification|click|open|continue)\b/i.test(
+    return /\b(?:email|inbox|sign[-\s]?in|log[-\s]?in|login|magic|verify|verification|click|open|continue)\b/i.test(
       normalized,
     );
   }
@@ -440,43 +737,90 @@ export function isMagicLinkWaitText(text: string): boolean {
   return false;
 }
 
-const MAGIC_WAIT_SELECTOR =
-  'h1, h2, h3, [role="heading"], [role="status"], [role="alert"], p';
+const MAGIC_WAIT_PRIMARY_SELECTOR =
+  'h1, h2, h3, h4, [role="heading"], [role="status"], [role="alert"], [role="dialog"], dialog, p';
+const MAGIC_WAIT_FALLBACK_SELECTOR = 'div, span';
 
-/**
- * Detects post-submit "check your email — we sent a sign-in link" screens so
- * the extension can burst-poll email/watcher tabs even when no OTP input exists.
- */
-export function hasMagicLinkWaitPrompt(doc: Document): boolean {
-  for (const input of doc.querySelectorAll('input[type="password"]')) {
+function hasVisiblePasswordInTree(root: ParentNode, depth = 0): boolean {
+  if (depth > 3) return false;
+  for (const input of root.querySelectorAll('input[type="password"]')) {
     if (
       typeof HTMLElement !== 'undefined' &&
       input instanceof HTMLElement &&
       isControlVisible(input) &&
       !isControlDisabled(input)
     ) {
-      return false;
+      return true;
     }
   }
-  const chunks: string[] = [];
-  let totalChars = 0;
-  let inspected = 0;
-  for (const node of doc.querySelectorAll(MAGIC_WAIT_SELECTOR)) {
-    if (inspected >= 30 || totalChars >= 2_000) break;
-    inspected += 1;
-    if (
-      typeof HTMLElement !== 'undefined' &&
-      node instanceof HTMLElement &&
-      !isControlVisible(node)
-    ) {
-      continue;
+  for (const el of root.querySelectorAll('*')) {
+    if (el.shadowRoot && hasVisiblePasswordInTree(el.shadowRoot, depth + 1)) {
+      return true;
     }
-    const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
-    if (text.length === 0 || text.length > 400) continue;
-    if (isMagicLinkWaitText(text)) return true;
-    chunks.push(text);
-    totalChars += text.length + 1;
   }
-  if (chunks.length === 0) return false;
-  return isMagicLinkWaitText(chunks.join(' '));
+  return false;
+}
+
+function scanWaitPromptInRoot(root: ParentNode, depth = 0): boolean {
+  if (depth > 3) return false;
+
+  const inspectNodes = (
+    nodes: Iterable<Element>,
+    leafOnly: boolean,
+  ): boolean => {
+    const chunks: string[] = [];
+    let inspected = 0;
+    for (const node of nodes) {
+      if (inspected >= 200) break;
+      if (leafOnly) {
+        const childCount = (node as { children?: { length?: number } }).children
+          ?.length;
+        if (typeof childCount === 'number' && childCount > 0) continue;
+      }
+      inspected += 1;
+      if (
+        typeof HTMLElement !== 'undefined' &&
+        node instanceof HTMLElement &&
+        !isControlVisible(node)
+      ) {
+        continue;
+      }
+      const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (text.length === 0 || text.length > 500) continue;
+      if (isMagicLinkWaitText(text)) return true;
+      chunks.push(text);
+      // Check sliding window of recent chunks so portals appended late in body match.
+      if (chunks.length >= 2) {
+        const recent = chunks.slice(-4).join(' ');
+        if (recent.length <= 2_000 && isMagicLinkWaitText(recent)) return true;
+      }
+    }
+    if (chunks.length > 0) {
+      const joined = chunks.join(' ').slice(0, 2_000);
+      if (isMagicLinkWaitText(joined)) return true;
+    }
+    return false;
+  };
+
+  if (inspectNodes(root.querySelectorAll(MAGIC_WAIT_PRIMARY_SELECTOR), false)) {
+    return true;
+  }
+  if (inspectNodes(root.querySelectorAll(MAGIC_WAIT_FALLBACK_SELECTOR), true)) {
+    return true;
+  }
+  for (const el of root.querySelectorAll('*')) {
+    if (el.shadowRoot && scanWaitPromptInRoot(el.shadowRoot, depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Detects post-submit "check your email — we sent a sign-in link" screens so
+ * the extension can burst-poll email/watcher tabs even when no OTP input exists.
+ */
+export function hasMagicLinkWaitPrompt(doc: Document): boolean {
+  if (hasVisiblePasswordInTree(doc)) return false;
+  return scanWaitPromptInRoot(doc);
 }

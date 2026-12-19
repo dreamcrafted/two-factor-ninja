@@ -7,37 +7,62 @@ interface Candidate {
   code: string;
   start: number;
   end: number;
+  kind: 'numeric' | 'alnum' | 'spaced';
 }
 
 const MAX_KEYWORD_DISTANCE = 48;
 const LONE_KEYWORD_DISTANCE = 240;
 
 const ASCII_KEYWORD =
-  /\b(?:otp|one[-\s]?time(?:\s+password)?|passcode|verification(?:\s+code)?|security\s+code|login\s+code|sign[-\s]?in\s+code|access\s+code|auth(?:entication)?(?:\s+code)?|confirmation\s+code|pin|2fa|mfa|(?<!area\s)(?<!zip\s)(?<!postal\s)(?<!country\s)(?<!bar\s)code)\b/gi;
+  /\b(?:otp|one[-\s]?time(?:\s+password)?|passcode|verification(?:\s+code)?|security\s+code|login\s+code|sign[-\s]?in\s+code|access\s+code|auth(?:entication)?(?:\s+code)?|confirmation\s+code|pin|2fa|mfa|(?<!area\s)(?<!zip\s)(?<!postal\s)(?<!country\s)(?<!bar\s)(?<!qr\s)(?<!promo\s)(?<!coupon\s)(?<!discount\s)(?<!referral\s)(?<!voucher\s)(?<!gift\s)(?<!invite\s)(?<!error\s)(?<!status\s)(?<!http\s)(?<!exit\s)(?<!return\s)(?<!source\s)(?<!color\s)(?<!hex\s)(?<!sort\s)(?<!swift\s)(?<!product\s)(?<!item\s)(?<!order\s)(?<!tracking\s)(?<!dress\s)(?<!building\s)code)\b/gi;
 
 const OTHER_KEYWORD =
-  /验证码|驗證碼|校验码|認証番号|ワンタイムパスワード|código|codigo/gi;
+  /验证码|驗證碼|校验码|安全码|动态密码|動態密碼|認証番号|認証コード|確認コード|セキュリティコード|ワンタイムパスワード|パスコード|인증번호|인증코드|보안코드|확인코드|일회용\s*비밀번호|код(?:\s+(?:подтверждения|безопасности|доступа|проверки|входа))?|пароль(?:\s+для\s+входа)?|c[óo]digo|codice(?:\s+di\s+(?:verifica|sicurezza|accesso|conferma))?|(?:best[äa]tigungs|sicherheits|verifizierungs|anmelde|zugangs|einmal|pr[üu]f|freischalt|aktivierungs|authentifizierungs)code|einmalpasswort|(?:verificatie|bevestigings|beveiligings|inlog|toegangs)code|kod\s+weryfikacyjny|doğrulama\s+kodu|verifieringskod|bekr[äa]ftelsekod|eng[åa]ngskod/gi;
+
+const URL_SPAN = /https?:\/\/[^\s<>"')\]}]+/gi;
 
 // Match real phone numbers (contiguous 10+ digits, international +country,
-// parenthesized area code, or 3-3-4 / 3-4-4 hyphenated/dotted groups) without
-// swallowing sentence periods (". ") or unrelated 5-8 digit OTPs separated by
-// spaces/newlines.
+// parenthesized area code, or 3-3-4 / 4-3-4 hyphenated/dotted/spaced groups)
+// using horizontal whitespace only so codes never merge across line breaks.
 const PHONE =
-  /(?<!\d)(?:\+\d{1,3}[\s.-]?(?:\(\d{2,4}\)|\d{2,4})(?:[\s.-]?\d{2,4}){2,3}|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[-.]\d{3}[-.]\d{4}|\d{10,})(?!\d)/g;
+  /(?<![A-Za-z0-9])(?:\+\d{1,3}[ .-]?(?:\(\d{2,4}\)|\d{2,4})(?:[ .-]?\d{2,4}){2,3}|\(\d{3}\)[ .-]?\d{3}[ .-]?\d{4}|\d{3}[-. ]\d{3}[-. ]\d{4}|0\d{3}[-. ]\d{3}[-. ]\d{4}|\d{10,})(?!\d)/g;
 
-// Match split numeric codes (3+3, 4+4, or hyphenated 2-4 + 2-4 not part of a
-// longer hyphenated chain like ISO dates or SSNs) and plain 4-8 digit codes.
+const LOCAL_PHONE_CONTEXT =
+  /\b(?:call|tel(?:ephone)?|phone|dial|fax|hotline|helpline|text|reach|contact)\b[^.\n]{0,16}?(\d{3}[- ]\d{4})(?!\d)/gi;
+
+// Match split numeric codes (3+3, 4+4, 2+2+2, or hyphenated 2-4 + 2-4 not part
+// of a longer hyphenated digit chain like ISO dates or SSNs) and plain 4-8 digit
+// codes, with strict letter boundaries and horizontal-only `[ -]` separators.
 const CANDIDATE =
-  /(?<!\d)(?<!\d-)(\d{3})[-\s](\d{3})(?![-\d])|(?<!\d)(?<!\d-)(\d{4})[-\s](\d{4})(?![-\d])|(?<!\d)(?<!\d-)(\d{2,4})-(\d{2,4})(?![-\d])|(?<!\d)(?<!\d-)(\d{4,8})(?![-\d])(?!\d)/g;
+  /(?<![A-Za-z0-9])(?<!\d-)(\d{3})[- ](\d{3})(?!-\d)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<!\d-)(\d{4})[- ](\d{4})(?!-\d)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<!\d-)(\d{2})([- ])(\d{2})\6(\d{2})(?!-\d)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<!\d-)(\d{2,4})-(\d{2,4})(?!-\d)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<!\d-)(\d{4,8})(?!-\d)(?![A-Za-z0-9])/g;
+
+// Match spaced single-digit sequences such as HTML <td>4</td><td>8</td>... -> "4 8 2 9 1 3".
+const SPACED_SINGLE_DIGITS =
+  /(?<![A-Za-z0-9])(?<!\d-)(\d(?: \d){3,7})(?!-\d)(?![A-Za-z0-9])/g;
 
 const ALNUM_HYPHEN =
-  /(?<![-A-Za-z0-9])([A-Z0-9]{3,4})-([A-Z0-9]{3,4})(?![-A-Za-z0-9])/g;
-const ALNUM_PLAIN = /(?<![A-Za-z0-9])([A-Z0-9]{5,8})(?![A-Za-z0-9])/g;
+  /(?<![-A-Za-z0-9])([A-Z0-9]{2,4})-([A-Z0-9]{2,4})(?![-A-Za-z0-9])/g;
+const ALNUM_SPACE =
+  /(?<![-A-Za-z0-9])([A-Z0-9]{3,4}) ([A-Z0-9]{3,4})(?![-A-Za-z0-9])/g;
+const ALNUM_PLAIN =
+  /(?<![A-Za-z0-9]-)(?<![A-Za-z0-9])([A-Z0-9]{4,8})(?!-[A-Za-z0-9])(?![A-Za-z0-9])/g;
 
 const NON_OTP_ALNUM =
-  /^\d+(?:AM|PM|MIN|MINS|SEC|SECS|HR|HRS|H|M|S|ST|ND|RD|TH)$/;
+  /^(?:\d+(?:AM|PM|MIN|MINS|SEC|SECS|HR|HRS|H|M|S|ST|ND|RD|TH|KB|MB|GB|TB|PX|EM|K|X)|(?:V|VER|Q|FY)\d+)$/;
 const TECH_ALNUM =
-  /^(?:SHA256|SHA512|UTF8|UTF16|BASE64|OAUTH2|HTTP2|HTML5|MP4|ISO8601|TLS13|IPV4|IPV6|WEB3|3DS|2FA)$/;
+  /^(?:SHA1|SHA256|SHA512|MD5|AES256|UTF8|UTF16|BASE64|OAUTH2|HTTP2|HTTP3|HTML5|CSS3|MP3|MP4|H264|ISO8601|TLS12|TLS13|IPV4|IPV6|WEB3|3DS|2FA|K8S|I18N|L10N|A11Y|401K|B2B|B2C|P2P)$/;
+
+const CURRENCY_PREFIX_RE = /[$€£¥₹]\s*$/;
+const CURRENCY_OR_UNIT_SUFFIX_RE =
+  /^\s*(?:%|USD|EUR|GBP|CAD|AUD|JPY|CHF|INR)\b/i;
+const RANGE_UNIT_SUFFIX_RE =
+  /^\s*(?:minutes?|mins?|seconds?|secs?|hours?|hrs?|days?|weeks?|months?|years?|%|percent|px|em|rem|am|pm)\b/i;
+const COPYRIGHT_OR_DATE_YEAR_RE =
+  /(?:©|\(c\)|copyright|\bin|\bsince|\buntil|\bthrough|\bfrom|\bjan(?:uary)?|\bfeb(?:ruary)?|\bmar(?:ch)?|\bapr(?:il)?|\bmay|\bjune?|\bjuly?|\baug(?:ust)?|\bsep(?:t(?:ember)?)?|\boct(?:ober)?|\bnov(?:ember)?|\bdec(?:ember)?)\s*$/i;
+const NON_OTP_PREFIX_RE =
+  /(?:\b(?:order|invoice|ticket|case|tracking|receipt|ref(?:erence)?(?:\s+(?:id|no|num|number))?|error(?:\s+code)?|status(?:\s+code)?|http(?:\s+status)?|port|ext(?:ension)?|apt|suite|unit|p\.?o\.?\s*box|zip(?:\s+code)?|postal(?:\s+code)?|area(?:\s+code)?|country(?:\s+code)?|promo(?:\s+code)?|coupon(?:\s+code)?|discount(?:\s+code)?|referral(?:\s+code)?|voucher(?:\s+code)?|gift(?:\s+code)?|invite(?:\s+code)?|sort(?:\s+code)?|product(?:\s+code)?|item(?:\s+code)?|routing(?:\s+number)?|account(?:\s+number)?|total|subtotal|amount|price|balance|fee|cost))\s*(?:(?:#|no\.?|num\.?|id)\s*)?[:=-]?\s*$/i;
+const COLON_EXCLUDED_BEFORE_RE =
+  /(?:\b(?:zip|postal|area|country|promo|coupon|discount|referral|voucher|gift|invite|error|status|sort|product|item)\s+code|\b(?:order|invoice|ticket|case|tracking|receipt|total|subtotal|amount|price|balance|fee|cost|port|time|date|at|https?|mailto|tel|ftp))\s*$/i;
 
 export function isOtpCode(value: unknown): value is string {
   return (
@@ -55,14 +80,95 @@ function spans(text: string, pattern: RegExp): Span[] {
   return found;
 }
 
-function candidates(text: string): Candidate[] {
+function localPhoneSpans(text: string): Span[] {
+  const found: Span[] = [];
+  for (const match of text.matchAll(LOCAL_PHONE_CONTEXT)) {
+    const number = match[1];
+    if (!number) continue;
+    const end = match.index + match[0].length;
+    found.push({ start: end - number.length, end });
+  }
+  return found;
+}
+
+function sameLineBefore(text: string, start: number, maxLen = 40): string {
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  return text.slice(Math.max(lineStart, start - maxLen), start);
+}
+
+function sameLineAfter(text: string, end: number, maxLen = 24): string {
+  const nextNl = text.indexOf('\n', end);
+  const lineEnd = nextNl === -1 ? text.length : nextNl;
+  return text.slice(end, Math.min(lineEnd, end + maxLen));
+}
+
+function isExcludedByContext(
+  text: string,
+  start: number,
+  end: number,
+  code: string,
+  rawMatch: string,
+): boolean {
+  const before = sameLineBefore(text, start);
+  const after = sameLineAfter(text, end);
+
+  if (CURRENCY_PREFIX_RE.test(before)) return true;
+  if (CURRENCY_OR_UNIT_SUFFIX_RE.test(after)) return true;
+  if (
+    /^\.\d{2}\b/.test(after) &&
+    /\b(?:total|subtotal|price|amount|balance|fee|cost|paid|charge)\b/i.test(
+      before,
+    )
+  ) {
+    return true;
+  }
+
+  // Reject ranges such as "10-15 minutes" or "5-10%".
+  if (rawMatch.includes('-') && RANGE_UNIT_SUFFIX_RE.test(after)) {
+    return true;
+  }
+  if (/^\d{2}-\d{2}$/.test(rawMatch)) {
+    // Reject bare 2-digit ranges like "10-15" unless immediately preceded by an
+    // explicit OTP keyword/colon on the same line.
+    if (!/(?:otp|pin|code|passcode)\s*[:=-]?\s*$/i.test(before)) {
+      return true;
+    }
+  }
+
+  // Reject copyright / calendar years (e.g. "© 2026 Linear", "in 2026") while
+  // still allowing explicit OTPs like "Your PIN is 2026".
+  if (/^(?:19|20)\d{2}$/.test(code) && COPYRIGHT_OR_DATE_YEAR_RE.test(before)) {
+    return true;
+  }
+
+  if (NON_OTP_PREFIX_RE.test(before)) return true;
+
+  return false;
+}
+
+function numericCandidates(text: string): Candidate[] {
   const found: Candidate[] = [];
+  const usedSpans: Span[] = [];
   for (const match of text.matchAll(CANDIDATE)) {
     const start = match.index;
-    const separated = `${match[1] ?? ''}${match[2] ?? ''}${match[3] ?? ''}${match[4] ?? ''}${match[5] ?? ''}${match[6] ?? ''}`;
-    const code = match[7] ?? separated;
+    const end = start + match[0].length;
+    const separated = `${match[1] ?? ''}${match[2] ?? ''}${match[3] ?? ''}${match[4] ?? ''}${match[5] ?? ''}${match[7] ?? ''}${match[8] ?? ''}${match[9] ?? ''}${match[10] ?? ''}`;
+    const code = match[11] ?? separated;
     if (code.length < 4 || code.length > 8) continue;
-    found.push({ code, start, end: start + match[0].length });
+    if (isExcludedByContext(text, start, end, code, match[0])) continue;
+    found.push({ code, start, end, kind: 'numeric' });
+    usedSpans.push({ start, end });
+  }
+  for (const match of text.matchAll(SPACED_SINGLE_DIGITS)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (usedSpans.some((span) => start < span.end && end > span.start)) {
+      continue;
+    }
+    const code = (match[1] ?? '').replace(/ /g, '');
+    if (code.length < 4 || code.length > 8) continue;
+    if (isExcludedByContext(text, start, end, code, match[0])) continue;
+    found.push({ code, start, end, kind: 'spaced' });
   }
   return found;
 }
@@ -78,21 +184,51 @@ function alnumCandidates(text: string): Candidate[] {
   const usedSpans: Span[] = [];
   for (const match of text.matchAll(ALNUM_HYPHEN)) {
     const code = `${match[1] ?? ''}${match[2] ?? ''}`;
-    if (code.length < 6 || code.length > 8 || !isValidAlnum(code)) continue;
+    if (code.length < 4 || code.length > 8 || !isValidAlnum(code)) continue;
     const start = match.index;
     const end = start + match[0].length;
-    found.push({ code, start, end });
+    if (isExcludedByContext(text, start, end, code, match[0])) continue;
+    found.push({ code, start, end, kind: 'alnum' });
+    usedSpans.push({ start, end });
+  }
+  for (const match of text.matchAll(ALNUM_SPACE)) {
+    const left = match[1] ?? '';
+    const right = match[2] ?? '';
+    const code = `${left}${right}`;
+    // Require both halves to contain mixed letters+digits (e.g. "AB34 CD56")
+    // so English words like "CODE 1234" or "USE 1234" are never glued together.
+    const bothMixed =
+      /[A-Z]/.test(left) &&
+      /\d/.test(left) &&
+      /[A-Z]/.test(right) &&
+      /\d/.test(right);
+    if (
+      !bothMixed ||
+      code.length < 6 ||
+      code.length > 8 ||
+      !isValidAlnum(code)
+    ) {
+      continue;
+    }
+    const start = match.index;
+    const end = start + match[0].length;
+    if (usedSpans.some((span) => start < span.end && end > span.start)) {
+      continue;
+    }
+    if (isExcludedByContext(text, start, end, code, match[0])) continue;
+    found.push({ code, start, end, kind: 'alnum' });
     usedSpans.push({ start, end });
   }
   for (const match of text.matchAll(ALNUM_PLAIN)) {
     const code = match[1] ?? '';
-    if (code.length < 5 || code.length > 8 || !isValidAlnum(code)) continue;
+    if (code.length < 4 || code.length > 8 || !isValidAlnum(code)) continue;
     const start = match.index;
     const end = start + match[0].length;
     if (usedSpans.some((span) => start >= span.start && end <= span.end)) {
       continue;
     }
-    found.push({ code, start, end });
+    if (isExcludedByContext(text, start, end, code, match[0])) continue;
+    found.push({ code, start, end, kind: 'alnum' });
   }
   return found;
 }
@@ -108,20 +244,27 @@ function gap(
   return 0;
 }
 
-function closestCode(
-  text: string,
-  found: Candidate[],
-  maxDistance?: number,
-): string | null {
+function closestCode(text: string, found: Candidate[]): string | null {
+  if (found.length === 0) return null;
   const keywords = [
     ...spans(text, ASCII_KEYWORD),
     ...spans(text, OTHER_KEYWORD),
   ];
-  const limit =
-    maxDistance ??
-    (found.length === 1 ? LONE_KEYWORD_DISTANCE : MAX_KEYWORD_DISTANCE);
-  let best: { code: string; distance: number; after: boolean } | null = null;
+  if (keywords.length === 0) return null;
+
+  const isSingleCandidate = found.length === 1;
+  let best: {
+    code: string;
+    distance: number;
+    after: boolean;
+    numeric: boolean;
+  } | null = null;
+
   for (const candidate of found) {
+    const limit =
+      candidate.kind === 'numeric' && isSingleCandidate
+        ? LONE_KEYWORD_DISTANCE
+        : MAX_KEYWORD_DISTANCE;
     for (const keyword of keywords) {
       const distance = gap(
         candidate.start,
@@ -131,12 +274,17 @@ function closestCode(
       );
       if (distance > limit) continue;
       const after = candidate.start >= keyword.end;
+      const numeric = candidate.kind !== 'alnum';
       if (
         best === null ||
         distance < best.distance ||
-        (distance === best.distance && after && !best.after)
+        (distance === best.distance && numeric && !best.numeric) ||
+        (distance === best.distance &&
+          numeric === best.numeric &&
+          after &&
+          !best.after)
       ) {
-        best = { code: candidate.code, distance, after };
+        best = { code: candidate.code, distance, after, numeric };
       }
     }
   }
@@ -144,43 +292,71 @@ function closestCode(
 }
 
 // Keeps the original add-on's "Acme: 445566" behavior for short texts that
-// never say "code" but still put a single number after a colon.
+// never say "code" but still put a single numeric OTP after a non-URL, non-time colon.
 function colonFallback(text: string, found: Candidate[]): string | null {
-  if (text.length > 120 || found.length !== 1) return null;
-  const only = found[0];
+  const plainNumeric = found.filter((c) => c.kind === 'numeric');
+  if (text.length > 120 || plainNumeric.length !== 1) return null;
+  const only = plainNumeric[0];
   if (!only) return null;
-  const colon = text.lastIndexOf(':', only.start);
-  if (colon === -1 || only.start - colon > 30) return null;
-  return only.code;
+
+  let searchFrom = only.start - 1;
+  while (searchFrom >= 0) {
+    const colon = text.lastIndexOf(':', searchFrom);
+    if (colon === -1 || only.start - colon > 30) return null;
+    // Skip timestamp colons like "10:30".
+    const prev = text[colon - 1] ?? '';
+    const next = text[colon + 1] ?? '';
+    if (/\d/.test(prev) && /\d/.test(next)) {
+      searchFrom = colon - 1;
+      continue;
+    }
+    const between = text.slice(colon + 1, only.start);
+    // Reject sentence boundaries or currency symbols between colon and number.
+    if (/[.!?$€£¥₹]/.test(between)) return null;
+    const beforeColon = sameLineBefore(text, colon, 32);
+    if (COLON_EXCLUDED_BEFORE_RE.test(beforeColon)) return null;
+    return only.code;
+  }
+  return null;
 }
 
 export function explainCode(text: string): {
   code: string | null;
   candidates: string[];
 } {
-  // Collapse horizontal whitespace while preserving line breaks during phone
-  // detection so a code on line 1 never merges with a year/number on line 2.
+  // Strip invisible zero-width characters & soft hyphens, normalize Unicode
+  // dashes and thin spaces, and collapse horizontal whitespace while preserving
+  // line breaks so a code on line 1 never merges with a year/number on line 2.
   const linePreserved = text
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
     .replace(/\r\n?/g, '\n')
     .replace(/[^\S\n]+/g, ' ')
     .trim();
   if (!linePreserved) return { code: null, candidates: [] };
-  const phones = spans(linePreserved, PHONE);
-  const notInPhone = (candidate: Candidate): boolean =>
-    !phones.some(
-      (phone) => candidate.start < phone.end && candidate.end > phone.start,
+
+  const excludedSpans = [
+    ...spans(linePreserved, URL_SPAN),
+    ...spans(linePreserved, PHONE),
+    ...localPhoneSpans(linePreserved),
+  ];
+  const notExcluded = (candidate: Candidate): boolean =>
+    !excludedSpans.some(
+      (span) => candidate.start < span.end && candidate.end > span.start,
     );
-  const numeric = candidates(linePreserved).filter(notInPhone);
-  const alnum = alnumCandidates(linePreserved).filter(notInPhone);
+
+  const numeric = numericCandidates(linePreserved).filter(notExcluded);
+  const alnum = alnumCandidates(linePreserved).filter(notExcluded);
+  const all = [...numeric, ...alnum];
+
   const unique: string[] = [];
-  for (const candidate of [...numeric, ...alnum]) {
+  for (const candidate of all) {
     if (!unique.includes(candidate.code)) unique.push(candidate.code);
   }
-  const numericMatch =
-    closestCode(linePreserved, numeric) ??
-    colonFallback(linePreserved.replace(/\n+/g, ' '), numeric);
+
   const code =
-    numericMatch ?? closestCode(linePreserved, alnum, MAX_KEYWORD_DISTANCE);
+    closestCode(linePreserved, all) ?? colonFallback(linePreserved, numeric);
   return {
     code,
     candidates: unique,

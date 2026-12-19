@@ -47,12 +47,54 @@ export interface CompanionStatusReply {
   lastError: string;
 }
 
+// Year 2100-01-01T00:00:00Z in epoch ms; rejects arbitrary non-epoch numbers like 1e300.
+const MAX_EPOCH_MS = 4_102_444_800_000;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isBoundedString(value: unknown, max: number): value is string {
-  return typeof value === 'string' && value.length <= max;
+function hasControlChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (
+      code < 32 ||
+      code === 127 ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      code === 0x200e ||
+      code === 0x200f
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isCleanBoundedString(value: unknown, max: number): value is string {
+  return (
+    typeof value === 'string' && value.length <= max && !hasControlChars(value)
+  );
+}
+
+function isValidReceivedAt(value: unknown): value is number | undefined {
+  return (
+    value === undefined ||
+    (typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      value <= MAX_EPOCH_MS)
+  );
+}
+
+function isUniqueCapabilities(value: unknown): value is CompanionSource[] {
+  if (!Array.isArray(value) || value.length > 8) return false;
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!isCompanionSource(item) || seen.has(item)) return false;
+    seen.add(item);
+  }
+  return true;
 }
 
 export function isCompanionSource(value: unknown): value is CompanionSource {
@@ -65,21 +107,19 @@ export function isCompanionCodeEvent(
   if (!isRecord(value) || value.type !== 'companion-code') return false;
   if (!isOtpCode(value.code)) return false;
   if (
-    !isBoundedString(value.sender, 80) ||
-    !isBoundedString(value.preview, 240)
+    !isCleanBoundedString(value.sender, 80) ||
+    !isCleanBoundedString(value.preview, 240)
   ) {
     return false;
   }
   if (!isCompanionSource(value.source)) return false;
-  if (value.messageId !== undefined && !isBoundedString(value.messageId, 128)) {
+  if (
+    value.messageId !== undefined &&
+    !isCleanBoundedString(value.messageId, 128)
+  ) {
     return false;
   }
-  return (
-    value.receivedAt === undefined ||
-    (typeof value.receivedAt === 'number' &&
-      Number.isFinite(value.receivedAt) &&
-      value.receivedAt >= 0)
-  );
+  return isValidReceivedAt(value.receivedAt);
 }
 
 export function isCompanionMagicLinkEvent(
@@ -88,18 +128,13 @@ export function isCompanionMagicLinkEvent(
   if (!isRecord(value) || value.type !== 'companion-magic-link') return false;
   if (!isSafeMagicLink(value.url)) return false;
   if (
-    !isBoundedString(value.sender, 80) ||
-    !isBoundedString(value.preview, 240)
+    !isCleanBoundedString(value.sender, 80) ||
+    !isCleanBoundedString(value.preview, 240)
   ) {
     return false;
   }
   if (!isCompanionSource(value.source)) return false;
-  return (
-    value.receivedAt === undefined ||
-    (typeof value.receivedAt === 'number' &&
-      Number.isFinite(value.receivedAt) &&
-      value.receivedAt >= 0)
-  );
+  return isValidReceivedAt(value.receivedAt);
 }
 
 export function isCompanionPongEvent(
@@ -107,16 +142,12 @@ export function isCompanionPongEvent(
 ): value is CompanionPongEvent {
   if (!isRecord(value) || value.type !== 'companion-pong') return false;
   if (
-    !isBoundedString(value.version, 40) ||
-    !isBoundedString(value.platform, 40)
+    !isCleanBoundedString(value.version, 40) ||
+    !isCleanBoundedString(value.platform, 40)
   ) {
     return false;
   }
-  return (
-    Array.isArray(value.capabilities) &&
-    value.capabilities.length <= 8 &&
-    value.capabilities.every((item) => isCompanionSource(item))
-  );
+  return isUniqueCapabilities(value.capabilities);
 }
 
 const VALID_CONNECTION_STATES = new Set<CompanionConnectionState>([
@@ -140,16 +171,12 @@ export function isCompanionStatusReply(
     return false;
   }
   if (
-    !isBoundedString(value.version, 40) ||
-    !isBoundedString(value.lastError, 200)
+    !isCleanBoundedString(value.version, 40) ||
+    !isCleanBoundedString(value.lastError, 200)
   ) {
     return false;
   }
-  return (
-    Array.isArray(value.capabilities) &&
-    value.capabilities.length <= 8 &&
-    value.capabilities.every((item) => isCompanionSource(item))
-  );
+  return isUniqueCapabilities(value.capabilities);
 }
 
 export function companionToCodeSource(source: CompanionSource): 'sms' | 'mail' {
@@ -169,18 +196,18 @@ export function classifyNativeDisconnect(
   return 'disconnected';
 }
 
-function hasControlChars(value: string): boolean {
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 32 || code === 127) return true;
-  }
-  return false;
-}
-
 function isAbsolutePath(value: string): boolean {
   if (value.length === 0 || hasControlChars(value)) return false;
+  // Reject UNC network paths (//host/share or \\host\share) and `..` traversal.
+  if (value.startsWith('//') || value.startsWith('\\\\')) return false;
+  if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value)) return false;
   return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value);
 }
+
+const FIREFOX_EMAIL_ID_RE =
+  /^[a-zA-Z0-9][a-zA-Z0-9._-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*$/;
+const FIREFOX_UUID_ID_RE =
+  /^\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}$/;
 
 export function buildNativeHostManifest(
   kind: 'chrome' | 'firefox',
@@ -199,7 +226,8 @@ export function buildNativeHostManifest(
     extensionId.length > 128 ||
     /\s/.test(extensionId) ||
     hasControlChars(extensionId) ||
-    !/^[\w.@-]+$|^\{[0-9a-fA-F-]{36}\}$/.test(extensionId)
+    (!FIREFOX_EMAIL_ID_RE.test(extensionId) &&
+      !FIREFOX_UUID_ID_RE.test(extensionId))
   ) {
     throw new Error('Invalid Firefox extension ID');
   }

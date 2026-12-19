@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { extractCode } from '../dist-test/extract-code.mjs';
 import {
   FastmailError,
   emailSetFailure,
@@ -9,6 +10,7 @@ import {
   isRecentMail,
   mailFrom,
   mailNotice,
+  parseRetryAfterMs,
   parseSession,
   syncInbox,
   trashEmail,
@@ -255,7 +257,7 @@ test('syncInbox loads the session, inbox, and message', async () => {
     const query = body.methodCalls[0][1];
     assert.equal(query.filter.inMailbox, 'inbox1');
     assert.equal(query.filter.after, '2026-11-03T00:00:00.000Z');
-    assert.equal(query.limit, 8);
+    assert.equal(query.limit, 16);
     const get = body.methodCalls[1][1];
     assert.equal(body.methodCalls[1][0], 'Email/get');
     assert.equal(get.fetchHTMLBodyValues, true);
@@ -476,4 +478,167 @@ test('fastmail validates session.apiUrl in jmap, scrubs error token prefixes, jo
   assert.equal(ordered[1].sender, 'noreply@bank.example');
   assert.match(ordered[1].text, /123456/);
   assert.match(ordered[1].text, /&lt;test&gt;/);
+});
+
+test('P1 #19 & P2 #9: HTML whitespace collapse before slice, inline tag spacing, </style >, entities/zero-width, 429 Retry-After, JSON/id validation, and mailNotice dedup', async () => {
+  // 18KB whitespace-padded HTML template still preserves OTP after collapsing before MAIL_TEXT_LIMIT
+  const paddedHtml = `<style>body{color:#000}</style >${'   \n  '.repeat(3500)}<p><span>Your</span><span>verification</span><span>code</span><span>482913</span></p>`;
+  const paddedHits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-padded',
+              subject: 'Verify',
+              preview: 'Open to view',
+              from: [{ name: 'Acme', email: 'auth@acme.com' }],
+              receivedAt: '2026-11-04T00:00:00Z',
+              textBody: [],
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: { h1: { value: paddedHtml } },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+  assert.equal(extractCode(paddedHits[0].text), '482913');
+
+  // <td> digit boxes, <b>PIN</b><span>4829</span>, and &ndash;/&thinsp;/&zwnj;/&shy; entities
+  const entityHits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-td',
+              subject: 'Code',
+              preview: '',
+              from: [{ name: 'Bank' }],
+              receivedAt: '2026-11-04T00:00:00Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p>Your verification code:</p><table><tr><td>4</td><td>8</td><td>2</td><td>9</td><td>1</td><td>3</td></tr></table>',
+                },
+              },
+            },
+            {
+              id: 'm-pin',
+              subject: 'PIN',
+              preview: '',
+              from: [{ name: 'Bank' }],
+              receivedAt: '2026-11-04T00:00:00Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: { h1: { value: '<p><b>PIN</b><span>4829</span></p>' } },
+            },
+            {
+              id: 'm-ent',
+              subject: 'Verify',
+              preview: '',
+              from: [{ name: 'Bank' }],
+              receivedAt: '2026-11-04T00:00:00Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p>Your code is 123&ndash;456</p><p>Alt: 654&zwnj;321</p>',
+                },
+              },
+            },
+            // Invalid prototype/empty mail IDs are dropped
+            { id: '__proto__', subject: 'Bad', preview: '', receivedAt: '' },
+            { id: '', subject: 'Empty', preview: '', receivedAt: '' },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+  assert.equal(entityHits.length, 3);
+  assert.equal(extractCode(entityHits[0].text), '482913');
+  assert.equal(extractCode(entityHits[1].text), '4829');
+  assert.equal(extractCode(entityHits[2].text), '123456');
+
+  // Avoid duplicating identical preview + plainBody + htmlBody in mailNotice
+  const dedupHits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-dedup',
+              subject: 'Login code',
+              preview: 'Your verification code is 482913',
+              from: [{ name: 'Acme' }],
+              receivedAt: '2026-11-04T00:00:00Z',
+              textBody: [{ partId: 't1' }],
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                t1: { value: 'Your verification code is 482913' },
+                h1: { value: '<p>Your verification code is 482913</p>' },
+              },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+  const notice = mailNotice(dedupHits[0]);
+  assert.equal(notice, 'Login code\nYour verification code is 482913');
+
+  // parseSession rejects empty accountId
+  assert.throws(
+    () =>
+      parseSession({
+        apiUrl: 'https://api.fastmail.com/jmap/api/',
+        primaryAccounts: { [MAIL]: '' },
+      }),
+    (err) => err instanceof FastmailError && err.message === 'no mail account',
+  );
+
+  // Non-JSON 200 throws FastmailError instead of raw SyntaxError
+  await assert.rejects(
+    syncInbox(
+      'token-value',
+      null,
+      '2026-11-03T00:00:00.000Z',
+      async () => new Response('<html>Maintenance</html>', { status: 200 }),
+    ),
+    (err) => err instanceof FastmailError && err.message === 'invalid json response',
+  );
+
+  // HTTP 429 parses Retry-After into retryAfterMs and sets preserveSession = true
+  assert.equal(parseRetryAfterMs('45'), 45_000);
+  const now = Date.parse('2026-11-04T12:00:00Z');
+  assert.equal(parseRetryAfterMs('Wed, 04 Nov 2026 12:01:30 GMT', now), 90_000);
+  await assert.rejects(
+    syncInbox(
+      'token-value',
+      {
+        apiUrl: 'https://api.fastmail.com/jmap/api/',
+        accountId: 'acc1',
+        inboxId: 'inbox1',
+        trashId: null,
+      },
+      '2026-11-03T00:00:00.000Z',
+      async () =>
+        new Response('rate limited', {
+          status: 429,
+          headers: { 'Retry-After': '30' },
+        }),
+    ),
+    (err) =>
+      err instanceof FastmailError &&
+      err.status === 429 &&
+      err.retryAfterMs === 30_000 &&
+      err.preserveSession === true,
+  );
 });
