@@ -47,3 +47,23 @@ test('only a single-message delete dialog can be confirmed', () => {
     false,
   );
 });
+
+test('confirmsSingleMessageDelete rejects plural, bulk, and thread dialogs', () => {
+  assert.equal(confirmsSingleMessageDelete('Delete 2 messages?', 'Delete'), false);
+  assert.equal(confirmsSingleMessageDelete('Delete these messages?', 'Delete'), false);
+  assert.equal(confirmsSingleMessageDelete('Delete all messages?', 'Delete'), false);
+  assert.equal(confirmsSingleMessageDelete('Delete selected message?', 'Delete'), false);
+  assert.equal(
+    confirmsSingleMessageDelete('Delete this thread? All messages will be permanently deleted.', 'Delete'),
+    false,
+  );
+  assert.equal(confirmsSingleMessageDelete('Delete 2 message?', 'Delete'), false);
+});
+
+test('pickCodeBubble prefers keyword-matched OTP bubble over incidental number bubble', () => {
+  const bubbles = [
+    { outgoing: false, text: 'Your PIN is 2026' },
+    { outgoing: false, text: 'Happy New Year 2026!' },
+  ];
+  assert.equal(pickCodeBubble(bubbles, '2026'), 0);
+});

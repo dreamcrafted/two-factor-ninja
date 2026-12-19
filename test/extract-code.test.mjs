@@ -104,3 +104,19 @@ test('alphanumeric and hyphenated codes are extracted near keywords and non-OTP 
     '482913',
   );
 });
+
+test('extractCode does not merge OTPs with adjacent phone numbers, years, dates, or SSNs', () => {
+  assert.equal(extractCode('Your code is 482913. 555-123-4567'), '482913');
+  assert.equal(extractCode('Your code is 482913 (555) 123-4567'), '482913');
+  assert.equal(extractCode('Your verification code is 482913\n2026 Acme Corp'), '482913');
+  assert.equal(
+    extractCode('Sign-in code: 482913\n482913 is your verification code'),
+    '482913',
+  );
+  assert.equal(extractCode('Your code is 482913 - 2026-04-19'), '482913');
+  assert.equal(extractCode('Your PIN is 4829 10 minutes'), '4829');
+  assert.equal(extractCode('Your code is 1234 24/7 support'), '1234');
+  assert.equal(extractCode('Your code is 123-45-6789'), null);
+  assert.equal(extractCode('Your auth token license AB12-CD34-EF56-GH78'), null);
+  assert.equal(extractCode('Your verification code failed. Call TEL-555-123-4567'), null);
+});

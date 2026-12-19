@@ -146,3 +146,19 @@ test('companionToCodeSource, classifyNativeDisconnect, and buildNativeHostManife
   );
   assert.deepEqual(firefoxManifest.allowed_extensions, ['darkfill@localhost']);
 });
+
+test('classifyNativeDisconnect separates forbidden permission errors and buildNativeHostManifest validates inputs', () => {
+  assert.equal(
+    classifyNativeDisconnect('Access to the specified native messaging host is forbidden.'),
+    'disconnected',
+  );
+  assert.throws(() =>
+    buildNativeHostManifest('chrome', 'relative/path', 'abcdefghijklmnopqrstuvwxyzabcdef'),
+  );
+  assert.throws(() =>
+    buildNativeHostManifest('chrome', '/usr/local/bin/host', 'bad-id/../../evil'),
+  );
+  assert.throws(() =>
+    buildNativeHostManifest('firefox', '/usr/local/bin/host', 'bad id with spaces'),
+  );
+});

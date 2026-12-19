@@ -135,3 +135,41 @@ test('submitMagicLinkPage clicks a unique confirmation control and refuses ambig
     globalThis.HTMLElement = prevHtmlElement;
   }
 });
+
+test('extractMagicLink supports domains containing x.com, query params with settings, ranking, and linear HTML scanning', () => {
+  assert.equal(
+    extractMagicLink('Sign in: https://www.dropbox.com/login/magic?token=abc123456'),
+    'https://www.dropbox.com/login/magic?token=abc123456',
+  );
+  assert.equal(
+    extractMagicLink('Sign in: https://www.netflix.com/login?nftoken=abc123456'),
+    'https://www.netflix.com/login?nftoken=abc123456',
+  );
+  assert.equal(
+    extractMagicLink('Sign in: https://dashboard.brex.com/auth/magic?token=abc123456'),
+    'https://dashboard.brex.com/auth/magic?token=abc123456',
+  );
+  assert.equal(
+    extractMagicLink('Sign in: https://auth.acme.com/magic?token=abc123456&next=/settings'),
+    'https://auth.acme.com/magic?token=abc123456&next=/settings',
+  );
+  // Logo link near auth text must not beat the real magic link.
+  const logoAndMagic =
+    '<a href="https://acme.example/">Acme</a><p>Click below to sign in to Acme:</p>' +
+    '<a href="https://auth.acme.example/magic?token=REALTOKEN12345">Sign in</a>';
+  assert.equal(
+    extractMagicLink('', logoAndMagic),
+    'https://auth.acme.example/magic?token=REALTOKEN12345',
+  );
+  // Must parse href rather than data-href and preserve trailing dot in quoted HTML href.
+  const dataHrefHtml =
+    '<a href="https://auth.acme.example/magic?token=eyJabc.def." data-href="https://tracker.example/auth?token=WRONG12345">Sign in</a>';
+  assert.equal(
+    extractMagicLink('', dataHrefHtml),
+    'https://auth.acme.example/magic?token=eyJabc.def.',
+  );
+  // Unclosed anchors must run in linear time without freezing.
+  const start = Date.now();
+  assert.equal(extractMagicLink('', '<a href="https://a">'.repeat(20_000)), null);
+  assert.ok(Date.now() - start < 500);
+});

@@ -35,3 +35,54 @@ test('matchSenderToHost stays neutral on localhost/IPs or unknown generic sender
     { status: 'neutral', brand: null },
   );
 });
+
+test('matchSenderToHost rejects subdomain, substring, and accounts spoofing and avoids prototype crashes', () => {
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', 'github.evil.com'),
+    { status: 'mismatch', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', 'mygithub-login.evil.com'),
+    { status: 'mismatch', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('Google', 'G-123456 is your Google verification code', 'accounts.evil.com'),
+    { status: 'mismatch', brand: 'google' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('Amazon', 'Your Amazon OTP is 123456', 'claws.com'),
+    { status: 'mismatch', brand: 'amazon' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('Microsoft', 'Your Microsoft code is 123456', 'deliver.com'),
+    { status: 'mismatch', brand: 'microsoft' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('Chase', 'Your Chase code is 123456', 'purchase.com'),
+    { status: 'mismatch', brand: 'chase' },
+  );
+  // Prototype property names as sender domains must not throw.
+  assert.deepEqual(
+    matchSenderToHost('noreply@constructor.com', 'Code 123456', 'constructor.com'),
+    { status: 'match', brand: 'constructor' },
+  );
+  // Multi-part public suffixes resolve the registrable brand label.
+  assert.deepEqual(
+    matchSenderToHost('alerts@barclays.co.uk', 'Code 123456', 'online.barclays.co.uk'),
+    { status: 'match', brand: 'barclays' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('alerts@barclays.co.uk', 'Code 123456', 'evil.co.uk'),
+    { status: 'mismatch', brand: 'barclays' },
+  );
+  // IPv6 loopback stays neutral.
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', '[::1]'),
+    { status: 'neutral', brand: 'github' },
+  );
+  // Generic webmail sender email does not hijack brand detection from preview.
+  assert.deepEqual(
+    matchSenderToHost('me@fastmail.com', 'Your GitHub code is 123456', 'github.com'),
+    { status: 'match', brand: 'github' },
+  );
+});

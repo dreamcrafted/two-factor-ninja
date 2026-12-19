@@ -1,10 +1,33 @@
 import { isOtpCode } from './extract-code';
 
-const FIELD_REJECT = /\b(cvv|cvc|csc|card|expir|zip|postal|phone|mobile)\b/i;
+const FIELD_REJECT =
+  /\b(cvv|cvc|csc|card|expir(?:y|ation|es|ed)?|cc\s+exp|exp(?:date|month|year)?|zip|postal|phone|mobile)\b/i;
 const FIELD_HINT =
   /\b(otp|one[-\s]?time|passcode|verification|verify|2fa|mfa|pin|totp|auth(?:entication)?)\b|\bcode\b/i;
+const SUBMIT_REJECT_LABEL =
+  /\b(resend|send\s+again|cancel|back|close|dismiss|skip|log\s*out|sign\s*out)\b/i;
 
 type OtpField = HTMLInputElement | HTMLTextAreaElement;
+
+function normalizeFieldTokens(text: string): string {
+  return text
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function elementByIdInRoot(element: Element, id: string): Element | null {
+  const root = element.getRootNode();
+  if (
+    'getElementById' in root &&
+    typeof (root as Document | ShadowRoot).getElementById === 'function'
+  ) {
+    const local = (root as Document | ShadowRoot).getElementById(id);
+    if (local) return local;
+  }
+  return element.ownerDocument.getElementById(id);
+}
 
 function fieldText(element: OtpField): string {
   const parts = [
@@ -22,10 +45,10 @@ function fieldText(element: OtpField): string {
   if (labelledBy) {
     for (const id of labelledBy.split(/\s+/)) {
       if (!id) continue;
-      parts.push(element.ownerDocument.getElementById(id)?.textContent ?? '');
+      parts.push(elementByIdInRoot(element, id)?.textContent ?? '');
     }
   }
-  return parts.join(' ');
+  return normalizeFieldTokens(parts.join(' '));
 }
 
 function isOneTime(element: HTMLElement): boolean {
@@ -52,6 +75,20 @@ function isVisible(element: HTMLElement): boolean {
   const style = view.getComputedStyle(element);
   if (style.display === 'none' || style.visibility === 'hidden') return false;
   return element.getClientRects().length > 0;
+}
+
+function isElementDisabled(
+  element: HTMLButtonElement | HTMLInputElement,
+): boolean {
+  if (element.disabled) return true;
+  if (typeof element.matches === 'function') {
+    try {
+      if (element.matches(':disabled')) return true;
+    } catch {
+      // Ignore selector engine limitations in test stubs.
+    }
+  }
+  return false;
 }
 
 function isRejected(element: OtpField): boolean {
@@ -107,14 +144,25 @@ function isDigitBox(
   return isVisible(element);
 }
 
+function parentContainer(node: Node | null): ParentNode | null {
+  const parent = node?.parentNode ?? null;
+  if (!parent) return null;
+  if (
+    parent instanceof Element ||
+    (typeof ShadowRoot !== 'undefined' && parent instanceof ShadowRoot)
+  ) {
+    return parent;
+  }
+  return null;
+}
+
 function digitGroup(
   input: HTMLInputElement,
   allowNumberType = true,
 ): HTMLInputElement[] | null {
-  const scopes = [
-    input.parentElement,
-    input.parentElement?.parentElement ?? null,
-  ];
+  const first = parentContainer(input);
+  const second = first ? parentContainer(first) : null;
+  const scopes = [first, second];
   for (const scope of scopes) {
     if (!scope) continue;
     const boxes = [...scope.querySelectorAll('input')].filter(
@@ -130,19 +178,22 @@ function digitGroup(
 
 function walkFields(
   node: ParentNode,
-  visit: (element: OtpField) => void,
-): void {
+  visit: (element: OtpField) => boolean | undefined,
+): boolean {
   for (const element of node.querySelectorAll('input, textarea')) {
     if (
       element instanceof HTMLInputElement ||
       element instanceof HTMLTextAreaElement
     ) {
-      visit(element);
+      if (visit(element) === true) return true;
     }
   }
   for (const element of node.querySelectorAll('*')) {
-    if (element.shadowRoot) walkFields(element.shadowRoot, visit);
+    if (element.shadowRoot && walkFields(element.shadowRoot, visit)) {
+      return true;
+    }
   }
+  return false;
 }
 
 function deepActive(doc: Document): Element | null {
@@ -188,22 +239,38 @@ function isSubmitControl(
   return element.type === 'submit' || element.type === 'image';
 }
 
+function submitControlLabel(
+  element: HTMLButtonElement | HTMLInputElement,
+): string {
+  const text = element.textContent.trim();
+  if (text.length > 0) return text.replace(/\s+/g, ' ');
+  const value = element.value.trim();
+  if (value.length > 0) return value.replace(/\s+/g, ' ');
+  return (element.getAttribute('aria-label') ?? '').replace(/\s+/g, ' ').trim();
+}
+
 function submitControls(
   form: HTMLFormElement,
 ): (HTMLButtonElement | HTMLInputElement)[] {
-  const found: (HTMLButtonElement | HTMLInputElement)[] = [];
+  const visibleSubmitters: (HTMLButtonElement | HTMLInputElement)[] = [];
   for (const element of form.elements) {
     if (
       (element instanceof HTMLButtonElement ||
         element instanceof HTMLInputElement) &&
       isSubmitControl(element) &&
-      !element.disabled &&
-      element.isConnected
+      element.isConnected &&
+      isVisible(element)
     ) {
-      found.push(element);
+      visibleSubmitters.push(element);
     }
   }
-  return found;
+  // If more than one visible submit button exists (even if one is temporarily
+  // disabled while another says "Resend code"), treat the form as ambiguous.
+  if (visibleSubmitters.length > 1) return [];
+  const only = visibleSubmitters[0];
+  if (!only || isElementDisabled(only)) return [];
+  if (SUBMIT_REJECT_LABEL.test(submitControlLabel(only))) return [];
+  return [only];
 }
 
 function keyboardEventCtor(view: Window): typeof KeyboardEvent {
@@ -247,12 +314,18 @@ function pressEnter(element: OtpField): { pressed: boolean; handled: boolean } {
   form?.addEventListener('submit', mark, { capture: true });
   const down = enterEvent(view, 'keydown');
   element.dispatchEvent(down);
+  let pressHandled = false;
   if (!down.defaultPrevented) {
-    element.dispatchEvent(enterEvent(view, 'keypress'));
+    const press = enterEvent(view, 'keypress');
+    element.dispatchEvent(press);
+    pressHandled = press.defaultPrevented;
   }
   element.dispatchEvent(enterEvent(view, 'keyup'));
   form?.removeEventListener('submit', mark, { capture: true });
-  return { pressed: true, handled: down.defaultPrevented || submitted };
+  return {
+    pressed: true,
+    handled: down.defaultPrevented || pressHandled || submitted,
+  };
 }
 
 function submitOwnedForm(element: OtpField): boolean {
@@ -309,6 +382,7 @@ function setValue(element: OtpField, value: string): void {
   element.dispatchEvent(
     new view.InputEvent('input', {
       bubbles: true,
+      composed: true,
       data: value,
       inputType: 'insertFromPaste',
     }),
@@ -360,12 +434,13 @@ function writeGroup(
 function emptyGroups(
   boxes: HTMLInputElement[],
   code: string,
+  allowNumberType: boolean,
 ): HTMLInputElement[][] {
   const seen = new Set<HTMLInputElement>();
   const groups: HTMLInputElement[][] = [];
   for (const box of boxes) {
     if (seen.has(box)) continue;
-    const group = digitGroup(box);
+    const group = digitGroup(box, allowNumberType);
     if (!group) continue;
     for (const item of group) seen.add(item);
     if (
@@ -386,17 +461,20 @@ export function hasOtpField(doc: Document): boolean {
     return true;
   }
 
-  const boxes: HTMLInputElement[] = [];
-  const whole: OtpField[] = [];
-  walkFields(doc, (element) => {
-    if (element instanceof HTMLInputElement && isDigitBox(element)) {
-      boxes.push(element);
+  const seenBoxes = new Set<HTMLInputElement>();
+  return walkFields(doc, (element) => {
+    if (isWholeField(element) && element.maxLength !== 1) return true;
+    if (
+      element instanceof HTMLInputElement &&
+      !seenBoxes.has(element) &&
+      isDigitBox(element)
+    ) {
+      const group = digitGroup(element);
+      if (group) return true;
+      seenBoxes.add(element);
     }
-    if (isWholeField(element) && element.maxLength !== 1) whole.push(element);
+    return false;
   });
-  if (whole.length > 0) return true;
-
-  return boxes.some((box) => digitGroup(box) !== null);
 }
 
 export function fillOtp(
@@ -433,9 +511,10 @@ export function fillOtp(
       boxes.push(element);
     if (isWholeField(element, allowNumberType) && element.maxLength !== 1)
       whole.push(element);
+    return false;
   });
 
-  const groups = emptyGroups(boxes, code);
+  const groups = emptyGroups(boxes, code, allowNumberType);
   if (groups.length === 1) {
     const group = groups[0];
     if (group) return writeGroup(group, code, autoSubmit);

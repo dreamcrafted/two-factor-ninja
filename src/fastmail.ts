@@ -4,6 +4,8 @@ const SESSION_URL = 'https://api.fastmail.com/jmap/session';
 const FASTMAIL_HOSTS = ['fastmail.com', 'fastmailusercontent.com'];
 const MAIL_ACCOUNT = 'urn:ietf:params:jmap:mail';
 const USING = ['urn:ietf:params:jmap:core', MAIL_ACCOUNT];
+const FETCH_TIMEOUT_MS = 15_000;
+const MAX_BODY_VALUE_BYTES = 65_536;
 
 export interface FastmailSession {
   apiUrl: string;
@@ -15,6 +17,7 @@ export interface FastmailSession {
 export interface MailHit {
   id: string;
   sender: string;
+  senderEmail?: string;
   preview: string;
   text: string;
   receivedAt: string;
@@ -148,7 +151,7 @@ export function inboxIdFrom(body: unknown): string | null {
   const payload = payloadNamed(body, 'Mailbox/query');
   if (!payload || !Array.isArray(payload.ids)) return null;
   const first = payload.ids[0] as unknown;
-  return typeof first === 'string' ? first : null;
+  return typeof first === 'string' && isMailId(first) ? first : null;
 }
 
 function stringField(record: Record<string, unknown>, key: string): string {
@@ -156,14 +159,19 @@ function stringField(record: Record<string, unknown>, key: string): string {
   return typeof value === 'string' ? value : '';
 }
 
-function senderOf(record: Record<string, unknown>): string {
-  if (!Array.isArray(record.from)) return 'Fastmail';
+function senderInfoOf(record: Record<string, unknown>): {
+  sender: string;
+  senderEmail: string;
+} {
+  if (!Array.isArray(record.from))
+    return { sender: 'Fastmail', senderEmail: '' };
   const first = record.from[0] as unknown;
-  if (!isRecord(first)) return 'Fastmail';
-  const name = stringField(first, 'name');
-  if (name.length > 0) return name;
-  const email = stringField(first, 'email');
-  return email.length > 0 ? email : 'Fastmail';
+  if (!isRecord(first)) return { sender: 'Fastmail', senderEmail: '' };
+  const name = stringField(first, 'name').trim();
+  const email = stringField(first, 'email').trim();
+  if (name.length > 0) return { sender: name, senderEmail: email };
+  if (email.length > 0) return { sender: email, senderEmail: email };
+  return { sender: 'Fastmail', senderEmail: '' };
 }
 
 const RECENT_MAIL_MS = 2 * 60 * 1000;
@@ -175,32 +183,102 @@ export function isRecentMail(receivedAt: string, now = Date.now()): boolean {
   return now - parsed <= RECENT_MAIL_MS;
 }
 
+const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+};
+
+/** Single-pass HTML entity decoder (avoids double-decoding `&amp;lt;`). */
 function decodeHtml(text: string): string {
-  return text
-    .replace(/&#(\d{1,7});/g, (match, digits: string) => {
-      const code = Number(digits);
-      if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return match;
-      return String.fromCodePoint(code);
-    })
-    .replace(/&#x([0-9a-f]{1,6});/gi, (match, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return match;
-      return String.fromCodePoint(code);
-    })
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&apos;/gi, "'");
+  return text.replace(
+    /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi,
+    (
+      match,
+      dec: string | undefined,
+      hex: string | undefined,
+      name: string | undefined,
+    ) => {
+      if (dec !== undefined) {
+        const code = Number(dec);
+        if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return match;
+        return String.fromCodePoint(code);
+      }
+      if (hex !== undefined) {
+        const code = Number.parseInt(hex, 16);
+        if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return match;
+        return String.fromCodePoint(code);
+      }
+      if (name !== undefined) {
+        const key = name.toLowerCase();
+        if (Object.hasOwn(NAMED_HTML_ENTITIES, key)) {
+          return NAMED_HTML_ENTITIES[key] ?? match;
+        }
+      }
+      return match;
+    },
+  );
 }
 
-function htmlToText(html: string): string {
-  const stripped = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ');
+/** Linear-time stripping of comments, script, and style blocks (no ReDoS). */
+function stripHtmlBlock(
+  input: string,
+  openToken: string,
+  closeToken: string,
+): string {
+  const lower = input.toLowerCase();
+  const out: string[] = [];
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    const start = lower.indexOf(openToken, cursor);
+    if (start === -1) {
+      out.push(input.slice(cursor));
+      break;
+    }
+    if (openToken.startsWith('<') && openToken !== '<!--') {
+      const boundary = lower[start + openToken.length] ?? '';
+      if (
+        boundary !== ' ' &&
+        boundary !== '\t' &&
+        boundary !== '\n' &&
+        boundary !== '\r' &&
+        boundary !== '>' &&
+        boundary !== '/'
+      ) {
+        out.push(input.slice(cursor, start + openToken.length));
+        cursor = start + openToken.length;
+        continue;
+      }
+    }
+    out.push(input.slice(cursor, start), ' ');
+    const close = lower.indexOf(closeToken, start + openToken.length);
+    if (close === -1) break;
+    cursor = close + closeToken.length;
+  }
+
+  return out.join('');
+}
+
+function htmlToText(rawHtml: string): string {
+  const bounded = rawHtml.slice(0, MAX_BODY_VALUE_BYTES);
+  const withoutComments = stripHtmlBlock(bounded, '<!--', '-->');
+  const withoutScripts = stripHtmlBlock(
+    withoutComments,
+    '<script',
+    '</script>',
+  );
+  const withoutStyles = stripHtmlBlock(withoutScripts, '<style', '</style>');
+  // Remove inline phrasing wrappers without inserting spaces so digit-by-digit
+  // markup like `<span>1</span><span>2</span>...` stays contiguous.
+  const joinedInline = withoutStyles.replace(
+    /<\/?(?:span|b|strong|em|i|u|font|small)\b[^>]*>/gi,
+    '',
+  );
+  const stripped = joinedInline.replace(/<[^>]+>/g, ' ');
   return decodeHtml(stripped);
 }
 
@@ -226,16 +304,20 @@ function mailHit(value: unknown): MailHit | null {
   const subject = stringField(value, 'subject');
   const preview = stringField(value, 'preview');
   const plainParts = rawParts(value, 'textBody');
-  const rawHtml = rawParts(value, 'htmlBody').join('\n');
-  const plainBody = plainParts.join('\n');
+  const rawHtml = rawParts(value, 'htmlBody')
+    .join('\n')
+    .slice(0, MAX_BODY_VALUE_BYTES);
+  const plainBody = plainParts.join('\n').slice(0, MAX_BODY_VALUE_BYTES);
   const text = [subject, preview, plainBody, htmlToText(rawHtml)]
     .join('\n')
     .slice(0, MAIL_TEXT_LIMIT);
   const snippet = (subject.length > 0 ? subject : preview).slice(0, 180);
   const magicLink = extractMagicLink(`${subject}\n${plainBody}`, rawHtml);
+  const { sender, senderEmail } = senderInfoOf(value);
   return {
     id: value.id,
-    sender: senderOf(value),
+    sender,
+    ...(senderEmail.length > 0 ? { senderEmail } : {}),
     preview: snippet,
     text,
     receivedAt: stringField(value, 'receivedAt'),
@@ -269,6 +351,21 @@ export function mailFrom(body: unknown): MailHit[] {
     const hit = mailHit(item);
     if (hit) hits.push(hit);
   }
+  // Preserve Email/query sort order (RFC 8620 §5.1 does not guarantee Email/get list ordering).
+  const queryPayload = payloadNamed(body, 'Email/query');
+  if (queryPayload && Array.isArray(queryPayload.ids)) {
+    const order = new Map<string, number>();
+    queryPayload.ids.forEach((id, index) => {
+      if (typeof id === 'string') order.set(id, index);
+    });
+    if (order.size > 0) {
+      hits.sort(
+        (left, right) =>
+          (order.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+          (order.get(right.id) ?? Number.MAX_SAFE_INTEGER),
+      );
+    }
+  }
   return hits;
 }
 
@@ -276,17 +373,40 @@ async function readJson(response: Response): Promise<unknown> {
   return (await response.json()) as unknown;
 }
 
+function scrubErrorReason(raw: string, token: string): string {
+  let clean = raw.trim().replace(/\s+/g, ' ');
+  if (token.length > 0) {
+    clean = clean.split(token).join('token');
+    const encoded = encodeURIComponent(token);
+    if (encoded !== token) clean = clean.split(encoded).join('token');
+  }
+  clean = clean.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]');
+  return clean.slice(0, 120);
+}
+
 async function failedResponse(
   response: Response,
   fallback: string,
+  token: string,
 ): Promise<FastmailError> {
   let reason = '';
   try {
-    reason = (await response.text()).trim().replace(/\s+/g, ' ');
+    const text = await response.text();
+    reason = scrubErrorReason(text.slice(0, 2048), token);
   } catch {
     reason = '';
   }
-  return new FastmailError(reason.slice(0, 120) || fallback, response.status);
+  return new FastmailError(reason || fallback, response.status);
+}
+
+function timeoutSignal(): AbortSignal | undefined {
+  if (
+    typeof AbortSignal !== 'undefined' &&
+    typeof AbortSignal.timeout === 'function'
+  ) {
+    return AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  }
+  return undefined;
 }
 
 async function jmap(
@@ -295,7 +415,9 @@ async function jmap(
   methodCalls: unknown[],
   fetchImpl: FetchLike,
 ): Promise<unknown> {
-  const response = await fetchImpl(session.apiUrl, {
+  const apiUrl = fastmailApiUrl(session.apiUrl);
+  const signal = timeoutSignal();
+  const response = await fetchImpl(apiUrl, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
@@ -303,8 +425,9 @@ async function jmap(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ using: USING, methodCalls }),
+    ...(signal ? { signal } : {}),
   });
-  if (!response.ok) throw await failedResponse(response, 'jmap failed');
+  if (!response.ok) throw await failedResponse(response, 'jmap failed', token);
   return readJson(response);
 }
 
@@ -312,13 +435,17 @@ async function openSession(
   token: string,
   fetchImpl: FetchLike,
 ): Promise<FastmailSession> {
+  const signal = timeoutSignal();
   const response = await fetchImpl(SESSION_URL, {
     headers: {
       Accept: 'application/json',
       Authorization: `Bearer ${token}`,
     },
+    ...(signal ? { signal } : {}),
   });
-  if (!response.ok) throw await failedResponse(response, 'session failed');
+  if (!response.ok) {
+    throw await failedResponse(response, 'session failed', token);
+  }
   return parseSession(await readJson(response));
 }
 
@@ -437,6 +564,7 @@ export async function syncInbox(
           ],
           fetchTextBodyValues: true,
           fetchHTMLBodyValues: true,
+          maxBodyValueBytes: MAX_BODY_VALUE_BYTES,
         },
         'g',
       ],

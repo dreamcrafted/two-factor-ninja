@@ -162,12 +162,24 @@ export function classifyNativeDisconnect(
   const lower = message.toLowerCase();
   if (
     lower.includes('not found') ||
-    lower.includes('no such native application') ||
-    lower.includes('specified native messaging host')
+    lower.includes('no such native application')
   ) {
     return 'not-installed';
   }
   return 'disconnected';
+}
+
+function hasControlChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+
+function isAbsolutePath(value: string): boolean {
+  if (value.length === 0 || hasControlChars(value)) return false;
+  return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value);
 }
 
 export function buildNativeHostManifest(
@@ -175,9 +187,25 @@ export function buildNativeHostManifest(
   binaryPath: string,
   extensionId: string,
 ): Record<string, unknown> {
+  if (!isAbsolutePath(binaryPath)) {
+    throw new Error('Native host binaryPath must be an absolute path');
+  }
+  if (kind === 'chrome') {
+    if (!/^[a-z]{32}$/.test(extensionId)) {
+      throw new Error('Invalid Chrome extension ID');
+    }
+  } else if (
+    extensionId.length === 0 ||
+    extensionId.length > 128 ||
+    /\s/.test(extensionId) ||
+    hasControlChars(extensionId) ||
+    !/^[\w.@-]+$|^\{[0-9a-fA-F-]{36}\}$/.test(extensionId)
+  ) {
+    throw new Error('Invalid Firefox extension ID');
+  }
   const base = {
     name: COMPANION_HOST_NAME,
-    description: 'Darkfill Apple Companion native messaging host',
+    description: 'Two Factor Ninja Apple Companion native messaging host',
     path: binaryPath,
     type: 'stdio',
   };

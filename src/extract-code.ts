@@ -18,13 +18,20 @@ const ASCII_KEYWORD =
 const OTHER_KEYWORD =
   /验证码|驗證碼|校验码|認証番号|ワンタイムパスワード|código|codigo/gi;
 
-const PHONE = /(?<!\d)\+?\d(?:[\s().-]*\d){9,}(?!\d)/g;
+// Match real phone numbers (contiguous 10+ digits, international +country,
+// parenthesized area code, or 3-3-4 / 3-4-4 hyphenated/dotted groups) without
+// swallowing sentence periods (". ") or unrelated 5-8 digit OTPs separated by
+// spaces/newlines.
+const PHONE =
+  /(?<!\d)(?:\+\d{1,3}[\s.-]?(?:\(\d{2,4}\)|\d{2,4})(?:[\s.-]?\d{2,4}){2,3}|\(\d{3}\)[\s.-]?\d{3}[\s.-]?\d{4}|\d{3}[-.]\d{3}[-.]\d{4}|\d{10,})(?!\d)/g;
 
+// Match split numeric codes (3+3, 4+4, or hyphenated 2-4 + 2-4 not part of a
+// longer hyphenated chain like ISO dates or SSNs) and plain 4-8 digit codes.
 const CANDIDATE =
-  /(?<!\d)(\d{3})[-\s](\d{3})(?!\d)|(?<!\d)(\d{2,4})[-\s](\d{2,4})(?!\d)|(?<!\d)(\d{4,8})(?!\d)/g;
+  /(?<!\d)(?<!\d-)(\d{3})[-\s](\d{3})(?![-\d])|(?<!\d)(?<!\d-)(\d{4})[-\s](\d{4})(?![-\d])|(?<!\d)(?<!\d-)(\d{2,4})-(\d{2,4})(?![-\d])|(?<!\d)(?<!\d-)(\d{4,8})(?![-\d])(?!\d)/g;
 
 const ALNUM_HYPHEN =
-  /(?<![A-Za-z0-9])([A-Z0-9]{3,4})-([A-Z0-9]{3,4})(?![A-Za-z0-9])/g;
+  /(?<![-A-Za-z0-9])([A-Z0-9]{3,4})-([A-Z0-9]{3,4})(?![-A-Za-z0-9])/g;
 const ALNUM_PLAIN = /(?<![A-Za-z0-9])([A-Z0-9]{5,8})(?![A-Za-z0-9])/g;
 
 const NON_OTP_ALNUM =
@@ -52,8 +59,8 @@ function candidates(text: string): Candidate[] {
   const found: Candidate[] = [];
   for (const match of text.matchAll(CANDIDATE)) {
     const start = match.index;
-    const separated = `${match[1] ?? ''}${match[2] ?? ''}${match[3] ?? ''}${match[4] ?? ''}`;
-    const code = match[5] ?? separated;
+    const separated = `${match[1] ?? ''}${match[2] ?? ''}${match[3] ?? ''}${match[4] ?? ''}${match[5] ?? ''}${match[6] ?? ''}`;
+    const code = match[7] ?? separated;
     if (code.length < 4 || code.length > 8) continue;
     found.push({ code, start, end: start + match[0].length });
   }
@@ -151,23 +158,29 @@ export function explainCode(text: string): {
   code: string | null;
   candidates: string[];
 } {
-  const normalized = text.replace(/\s+/g, ' ').trim();
-  if (!normalized) return { code: null, candidates: [] };
-  const phones = spans(normalized, PHONE);
+  // Collapse horizontal whitespace while preserving line breaks during phone
+  // detection so a code on line 1 never merges with a year/number on line 2.
+  const linePreserved = text
+    .replace(/\r\n?/g, '\n')
+    .replace(/[^\S\n]+/g, ' ')
+    .trim();
+  if (!linePreserved) return { code: null, candidates: [] };
+  const phones = spans(linePreserved, PHONE);
   const notInPhone = (candidate: Candidate): boolean =>
     !phones.some(
-      (phone) => candidate.start >= phone.start && candidate.start < phone.end,
+      (phone) => candidate.start < phone.end && candidate.end > phone.start,
     );
-  const numeric = candidates(normalized).filter(notInPhone);
-  const alnum = alnumCandidates(normalized).filter(notInPhone);
+  const numeric = candidates(linePreserved).filter(notInPhone);
+  const alnum = alnumCandidates(linePreserved).filter(notInPhone);
   const unique: string[] = [];
   for (const candidate of [...numeric, ...alnum]) {
     if (!unique.includes(candidate.code)) unique.push(candidate.code);
   }
   const numericMatch =
-    closestCode(normalized, numeric) ?? colonFallback(normalized, numeric);
+    closestCode(linePreserved, numeric) ??
+    colonFallback(linePreserved.replace(/\n+/g, ' '), numeric);
   const code =
-    numericMatch ?? closestCode(normalized, alnum, MAX_KEYWORD_DISTANCE);
+    numericMatch ?? closestCode(linePreserved, alnum, MAX_KEYWORD_DISTANCE);
   return {
     code,
     candidates: unique,

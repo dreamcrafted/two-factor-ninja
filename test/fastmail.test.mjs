@@ -397,3 +397,83 @@ test('syncInbox reports a rejected token', async () => {
     (error) => error instanceof FastmailError && error.status === 401,
   );
 });
+
+test('fastmail validates session.apiUrl in jmap, scrubs error token prefixes, joins inline tags, and avoids entity double-decode', async () => {
+  // Reject caller-provided session with non-Fastmail apiUrl before sending Bearer token.
+  let fetched = false;
+  await assert.rejects(
+    syncInbox(
+      'secret-token',
+      {
+        apiUrl: 'https://evil.example/steal',
+        accountId: 'acc1',
+        inboxId: 'inbox1',
+        trashId: null,
+      },
+      '2026-11-03T00:00:00.000Z',
+      async () => {
+        fetched = true;
+        return jsonResponse({});
+      },
+    ),
+    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+  );
+  assert.equal(fetched, false);
+
+  // Scrub token + Bearer prefix before slicing 120 chars.
+  const secretToken = 'fmu1-SUPERSECRETTOKEN1234567890';
+  const leakyBody = `${'x'.repeat(95)} invalid Bearer ${secretToken} rejected`;
+  await assert.rejects(
+    syncInbox(
+      secretToken,
+      null,
+      '2026-11-03T00:00:00.000Z',
+      async () => new Response(leakyBody, { status: 401 }),
+    ),
+    (err) =>
+      err instanceof FastmailError &&
+      !err.message.includes('fmu1') &&
+      !err.message.includes('SUPERSECRET'),
+  );
+
+  // Inline phrasing tags do not split codes, entities decode once, and Email/query order is preserved.
+  const ordered = mailFrom({
+    methodResponses: [
+      ['Email/query', { ids: ['m-new', 'm-old'] }, 'q'],
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-old',
+              subject: 'Old',
+              preview: 'Old',
+              from: [{ name: '   ', email: 'noreply@bank.example' }],
+              receivedAt: '2026-11-04T00:00:00Z',
+              htmlBody: [{ partId: 'p1' }],
+              bodyValues: {
+                p1: { value: '<p>Code: &amp;lt;test&amp;gt; <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></p>' },
+              },
+            },
+            {
+              id: 'm-new',
+              subject: 'New',
+              preview: 'New',
+              from: [{ name: 'Acme', email: 'auth@acme.example' }],
+              receivedAt: '2026-11-04T00:01:00Z',
+              textBody: [{ partId: 'p1' }],
+              bodyValues: { p1: { value: 'Your code is 654321' } },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+  assert.equal(ordered[0].id, 'm-new');
+  assert.equal(ordered[0].senderEmail, 'auth@acme.example');
+  assert.equal(ordered[1].id, 'm-old');
+  assert.equal(ordered[1].sender, 'noreply@bank.example');
+  assert.match(ordered[1].text, /123456/);
+  assert.match(ordered[1].text, /&lt;test&gt;/);
+});
