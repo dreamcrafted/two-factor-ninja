@@ -12,6 +12,22 @@ test('matchSenderToHost matches expected brand domains and aliases', () => {
     matchSenderToHost('Microsoft', 'Code 123456', 'login.live.com'),
     { status: 'match', brand: 'microsoft' },
   );
+  assert.deepEqual(
+    matchSenderToHost(
+      '72975',
+      'Venmo: 894243 is your code for login. Don\'t share your code.',
+      'id.venmo.com',
+    ),
+    { status: 'match', brand: 'venmo' },
+  );
+  assert.deepEqual(
+    matchSenderToHost(
+      '72975',
+      'Venmo: 894243 is your code for login.',
+      'www.paypal.com',
+    ),
+    { status: 'match', brand: 'venmo' },
+  );
 });
 
 test('matchSenderToHost flags cross-brand mismatches on public domains', () => {

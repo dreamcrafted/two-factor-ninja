@@ -14,6 +14,7 @@ const KNOWN_BRANDS = [
   'coinbase',
   'revolut',
   'paypal',
+  'venmo',
   'amazon',
   'apple',
   'microsoft',
@@ -55,6 +56,8 @@ const BRAND_HOST_ALIASES: Readonly<Record<string, readonly string[]>> = {
   proton: ['proton', 'protonmail'],
   openai: ['openai', 'chatgpt'],
   anthropic: ['anthropic', 'claude'],
+  paypal: ['paypal', 'venmo'],
+  venmo: ['venmo', 'paypal'],
   revolut: ['revolut'],
 };
 
