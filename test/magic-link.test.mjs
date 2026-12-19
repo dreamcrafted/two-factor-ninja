@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import {
   extractMagicLink,
   extractMagicLinkFromAnchors,
+  hasMagicLinkWaitPrompt,
+  isMagicLinkWaitText,
   isSafeMagicLink,
   magicLinkHost,
   submitMagicLinkPage,
@@ -172,4 +174,94 @@ test('extractMagicLink supports domains containing x.com, query params with sett
   const start = Date.now();
   assert.equal(extractMagicLink('', '<a href="https://a">'.repeat(20_000)), null);
   assert.ok(Date.now() - start < 500);
+});
+
+test('isMagicLinkWaitText and hasMagicLinkWaitPrompt recognize email magic-link waiting screens without false positives', () => {
+  assert.equal(
+    isMagicLinkWaitText('We sent a link to your email, click it to login.'),
+    true,
+  );
+  assert.equal(
+    isMagicLinkWaitText('Check your inbox! We emailed you a magic link to sign in.'),
+    true,
+  );
+  assert.equal(
+    isMagicLinkWaitText('Check your email. Click the sign-in link we sent to alice@acme.com.'),
+    true,
+  );
+  assert.equal(
+    isMagicLinkWaitText('A temporary login link has been sent to your email address.'),
+    true,
+  );
+  assert.equal(
+    isMagicLinkWaitText('Send me a magic link'),
+    false,
+  );
+  assert.equal(
+    isMagicLinkWaitText('Sign in with email or password'),
+    false,
+  );
+  assert.equal(
+    isMagicLinkWaitText('Check your email preferences to manage weekly digest links.'),
+    false,
+  );
+
+  const prevHtmlElement = globalThis.HTMLElement;
+  class StubHTMLElement {
+    constructor(text, visible = true) {
+      this.textContent = text;
+      this.disabled = false;
+      this._visible = visible;
+    }
+    getAttribute() {
+      return null;
+    }
+    hasAttribute() {
+      return false;
+    }
+    getClientRects() {
+      return this._visible ? [{ width: 200, height: 24 }] : [];
+    }
+  }
+  globalThis.HTMLElement = StubHTMLElement;
+  try {
+    const makeDoc = (blocks, passwords = []) => {
+      const doc = {
+        defaultView: {
+          getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+        },
+        querySelectorAll(selector) {
+          if (selector.includes('password')) return passwords;
+          return blocks;
+        },
+      };
+      for (const el of [...blocks, ...passwords]) el.ownerDocument = doc;
+      return doc;
+    };
+
+    assert.equal(
+      hasMagicLinkWaitPrompt(
+        makeDoc([
+          new StubHTMLElement('Check your email'),
+          new StubHTMLElement('We sent a sign-in link to you@example.com.'),
+        ]),
+      ),
+      true,
+    );
+    // Password login screen is NOT a waiting screen.
+    assert.equal(
+      hasMagicLinkWaitPrompt(
+        makeDoc(
+          [
+            new StubHTMLElement('Check your email'),
+            new StubHTMLElement('We sent a sign-in link to you@example.com.'),
+          ],
+          [new StubHTMLElement('')],
+        ),
+      ),
+      false,
+    );
+  } finally {
+    globalThis.HTMLElement = prevHtmlElement;
+  }
 });

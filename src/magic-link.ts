@@ -408,3 +408,75 @@ export function submitMagicLinkPage(doc: Document): {
   button.click();
   return { clicked: true, label };
 }
+
+const MAGIC_WAIT_SENT_RE =
+  /\b(?:(?:we(?:'ve|\s+have)?|just)\s+(?:sent|emailed)\s+(?:you\s+)?(?:a|the)\s+(?:[\w-]+\s+){0,2}link|(?:sign[-\s]?in|log[-\s]?in|login|magic|verification|confirmation|temporary|one[-\s]?time)\s+link\s+(?:was|has\s+been)\s+sent|sent\s+(?:you\s+)?a\s+(?:[\w-]+\s+){0,2}link\s+to\b)/i;
+
+const MAGIC_WAIT_CLICK_RE =
+  /\b(?:click|open|follow|tap)\s+(?:the|that|it)\b[^.!?\n]{0,80}\b(?:email|inbox|sign\s*in|log\s*in|login|continue|verify)\b/i;
+
+const MAGIC_WAIT_INBOX_RE = /\bcheck\s+your\s+(?:email|inbox)\b/i;
+
+const MAGIC_WAIT_LINK_CUE_RE =
+  /\b(?:magic\s+link|(?:sign[-\s]?in|log[-\s]?in|login|verification|confirmation|one[-\s]?time)\s+link|link\s+(?:we\s+sent|sent\s+to|in\s+your\s+(?:email|inbox)|to\s+(?:sign\s*in|log\s*in|login|continue|verify)))\b/i;
+
+export function isMagicLinkWaitText(text: string): boolean {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (normalized.length < 12 || normalized.length > 2_400) return false;
+  if (MAGIC_WAIT_SENT_RE.test(normalized)) {
+    return /\b(?:email|inbox|sign\s*in|log\s*in|login|magic|verify|verification|click|open|continue)\b/i.test(
+      normalized,
+    );
+  }
+  if (MAGIC_WAIT_CLICK_RE.test(normalized) && /\blink\b/i.test(normalized)) {
+    return true;
+  }
+  if (
+    MAGIC_WAIT_INBOX_RE.test(normalized) &&
+    MAGIC_WAIT_LINK_CUE_RE.test(normalized)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const MAGIC_WAIT_SELECTOR =
+  'h1, h2, h3, [role="heading"], [role="status"], [role="alert"], p';
+
+/**
+ * Detects post-submit "check your email — we sent a sign-in link" screens so
+ * the extension can burst-poll email/watcher tabs even when no OTP input exists.
+ */
+export function hasMagicLinkWaitPrompt(doc: Document): boolean {
+  for (const input of doc.querySelectorAll('input[type="password"]')) {
+    if (
+      typeof HTMLElement !== 'undefined' &&
+      input instanceof HTMLElement &&
+      isControlVisible(input) &&
+      !isControlDisabled(input)
+    ) {
+      return false;
+    }
+  }
+  const chunks: string[] = [];
+  let totalChars = 0;
+  let inspected = 0;
+  for (const node of doc.querySelectorAll(MAGIC_WAIT_SELECTOR)) {
+    if (inspected >= 30 || totalChars >= 2_000) break;
+    inspected += 1;
+    if (
+      typeof HTMLElement !== 'undefined' &&
+      node instanceof HTMLElement &&
+      !isControlVisible(node)
+    ) {
+      continue;
+    }
+    const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length === 0 || text.length > 400) continue;
+    if (isMagicLinkWaitText(text)) return true;
+    chunks.push(text);
+    totalChars += text.length + 1;
+  }
+  if (chunks.length === 0) return false;
+  return isMagicLinkWaitText(chunks.join(' '));
+}
