@@ -844,6 +844,62 @@ export function hasOtpField(doc: Document): boolean {
   });
 }
 
+/**
+ * Returns the visible, unfilled OTP input(s) to anchor a scanning indicator
+ * beneath. Returns an empty array once the field or digit group is filled.
+ */
+export function findOtpAnchorElements(doc: Document): HTMLElement[] {
+  const active = deepActive(doc);
+  if (active instanceof HTMLInputElement) {
+    const group = digitGroup(active);
+    if (group) {
+      if (group.some((box) => box.value.trim().length === 0)) return group;
+      return [];
+    }
+    if (isWholeField(active, true, true) && active.value.trim().length === 0) {
+      return [active];
+    }
+  } else if (
+    active instanceof HTMLTextAreaElement &&
+    isWholeField(active, true, true) &&
+    active.value.trim().length === 0
+  ) {
+    return [active];
+  }
+
+  const seenBoxes = new Set<HTMLInputElement>();
+  let matched: HTMLElement[] = [];
+  walkFields(doc, (element) => {
+    if (
+      element instanceof HTMLInputElement &&
+      !seenBoxes.has(element) &&
+      isDigitBoxBase(element) &&
+      element.maxLength <= 8
+    ) {
+      const group = digitGroup(element);
+      if (group) {
+        for (const box of group) seenBoxes.add(box);
+        if (group.some((box) => box.value.trim().length === 0)) {
+          matched = group;
+          return true;
+        }
+        return false;
+      }
+      seenBoxes.add(element);
+    }
+    if (
+      isWholeField(element) &&
+      element.maxLength !== 1 &&
+      element.value.trim().length === 0
+    ) {
+      matched = [element];
+      return true;
+    }
+    return false;
+  });
+  return matched;
+}
+
 export function fillOtp(
   doc: Document,
   code: string,

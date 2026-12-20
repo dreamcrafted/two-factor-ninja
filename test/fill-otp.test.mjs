@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { fillOtp, hasOtpField, shouldRequestSubmit } from '../dist-test/fill-otp.mjs';
+import {
+  fillOtp,
+  findOtpAnchorElements,
+  hasOtpField,
+  shouldRequestSubmit,
+} from '../dist-test/fill-otp.mjs';
 
 test('submit only when the code is still there and Enter did not handle it', () => {
   assert.equal(
@@ -728,6 +733,33 @@ test('P0 #2, P1 #20, P2 #4 & P3: blocks normal forms, fixes HARD_REJECT/autocomp
     assert.equal(prioOutcome.filled, true);
     assert.equal(explicitOtp.value, '482913');
     assert.equal(otherTel.value, '');
+
+    // 13. findOtpAnchorElements returns unfilled single or multi-box OTP fields and [] once filled
+    const rootSingle = new StubElement();
+    const singleAnchor = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+    });
+    rootSingle.append(singleAnchor);
+    assert.deepEqual(findOtpAnchorElements(makeDoc(rootSingle)), [singleAnchor]);
+    singleAnchor.value = '482913';
+    assert.deepEqual(findOtpAnchorElements(makeDoc(rootSingle)), []);
+
+    const rootGroup = new StubElement();
+    const groupContainer = new StubElement();
+    const boxes = Array.from(
+      { length: 6 },
+      () =>
+        new StubHTMLInputElement({
+          maxLength: 1,
+          inputMode: 'numeric',
+          width: 44,
+        }),
+    );
+    groupContainer.append(...boxes);
+    rootGroup.append(groupContainer);
+    assert.equal(findOtpAnchorElements(makeDoc(rootGroup)).length, 6);
+    for (const box of boxes) box.value = '1';
+    assert.deepEqual(findOtpAnchorElements(makeDoc(rootGroup)), []);
   } finally {
     globalThis.Element = prevElement;
     globalThis.HTMLElement = prevHtmlElement;

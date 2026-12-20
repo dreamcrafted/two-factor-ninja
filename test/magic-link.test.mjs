@@ -5,6 +5,7 @@ import {
   extractMagicLink,
   extractMagicLinkFromAnchors,
   extractMagicLinkFromRoot,
+  findMagicLinkWaitAnchor,
   hasMagicLinkWaitPrompt,
   isMagicLinkWaitText,
   isSafeMagicLink,
@@ -547,6 +548,7 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
     };
     for (const el of [...fillers, portal]) el.ownerDocument = portalDoc;
     assert.equal(hasMagicLinkWaitPrompt(portalDoc), true);
+    assert.equal(findMagicLinkWaitAnchor(portalDoc), portal);
 
     const divCard = new WaitStubEl('Magic link sent!');
     const divDoc = {
@@ -558,6 +560,7 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
     };
     divCard.ownerDocument = divDoc;
     assert.equal(hasMagicLinkWaitPrompt(divDoc), true);
+    assert.equal(findMagicLinkWaitAnchor(divDoc), divCard);
 
     const shadowLeaf = new WaitStubEl('We sent an email with a link to sign in.');
     const shadowHost = new WaitStubEl('', {
@@ -578,6 +581,19 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
     shadowHost.ownerDocument = shadowDoc;
     shadowLeaf.ownerDocument = shadowDoc;
     assert.equal(hasMagicLinkWaitPrompt(shadowDoc), true);
+    assert.equal(findMagicLinkWaitAnchor(shadowDoc), shadowLeaf);
+
+    const pwInput = new WaitStubEl('');
+    const pwDoc = {
+      defaultView: view,
+      querySelectorAll(sel) {
+        if (sel.includes('password')) return [pwInput];
+        if (sel.includes('h1')) return [portal];
+        return [];
+      },
+    };
+    pwInput.ownerDocument = pwDoc;
+    assert.equal(findMagicLinkWaitAnchor(pwDoc), null);
   } finally {
     globalThis.HTMLElement = prevHtmlElement;
   }

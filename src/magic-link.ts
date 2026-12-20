@@ -804,14 +804,17 @@ function hasVisiblePasswordInTree(root: ParentNode, depth = 0): boolean {
   return false;
 }
 
-function scanWaitPromptInRoot(root: ParentNode, depth = 0): boolean {
-  if (depth > 3) return false;
+function findWaitPromptAnchorInRoot(
+  root: ParentNode,
+  depth = 0,
+): HTMLElement | null {
+  if (depth > 3) return null;
 
   const inspectNodes = (
     nodes: Iterable<Element>,
     leafOnly: boolean,
-  ): boolean => {
-    const chunks: string[] = [];
+  ): HTMLElement | null => {
+    const entries: { text: string; node: Element }[] = [];
     let inspected = 0;
     for (const node of nodes) {
       if (inspected >= 200) break;
@@ -830,33 +833,70 @@ function scanWaitPromptInRoot(root: ParentNode, depth = 0): boolean {
       }
       const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
       if (text.length === 0 || text.length > 500) continue;
-      if (isMagicLinkWaitText(text)) return true;
-      chunks.push(text);
+      if (isMagicLinkWaitText(text)) {
+        return typeof HTMLElement !== 'undefined' && node instanceof HTMLElement
+          ? node
+          : null;
+      }
+      entries.push({ text, node });
       // Check sliding window of recent chunks so portals appended late in body match.
-      if (chunks.length >= 2) {
-        const recent = chunks.slice(-4).join(' ');
-        if (recent.length <= 2_000 && isMagicLinkWaitText(recent)) return true;
+      if (entries.length >= 2) {
+        const recentEntries = entries.slice(-4);
+        const recent = recentEntries.map((e) => e.text).join(' ');
+        if (recent.length <= 2_000 && isMagicLinkWaitText(recent)) {
+          const anchor = recentEntries[recentEntries.length - 1]?.node;
+          return typeof HTMLElement !== 'undefined' &&
+            anchor instanceof HTMLElement
+            ? anchor
+            : null;
+        }
       }
     }
-    if (chunks.length > 0) {
-      const joined = chunks.join(' ').slice(0, 2_000);
-      if (isMagicLinkWaitText(joined)) return true;
+    if (entries.length > 0) {
+      const joined = entries
+        .map((e) => e.text)
+        .join(' ')
+        .slice(0, 2_000);
+      if (isMagicLinkWaitText(joined)) {
+        const anchor = entries[entries.length - 1]?.node;
+        return typeof HTMLElement !== 'undefined' &&
+          anchor instanceof HTMLElement
+          ? anchor
+          : null;
+      }
     }
-    return false;
+    return null;
   };
 
-  if (inspectNodes(root.querySelectorAll(MAGIC_WAIT_PRIMARY_SELECTOR), false)) {
-    return true;
-  }
-  if (inspectNodes(root.querySelectorAll(MAGIC_WAIT_FALLBACK_SELECTOR), true)) {
-    return true;
-  }
+  const primary = inspectNodes(
+    root.querySelectorAll(MAGIC_WAIT_PRIMARY_SELECTOR),
+    false,
+  );
+  if (primary) return primary;
+
+  const fallback = inspectNodes(
+    root.querySelectorAll(MAGIC_WAIT_FALLBACK_SELECTOR),
+    true,
+  );
+  if (fallback) return fallback;
+
   for (const el of root.querySelectorAll('*')) {
-    if (el.shadowRoot && scanWaitPromptInRoot(el.shadowRoot, depth + 1)) {
-      return true;
+    if (el.shadowRoot) {
+      const nested = findWaitPromptAnchorInRoot(el.shadowRoot, depth + 1);
+      if (nested) return nested;
     }
   }
-  return false;
+  return null;
+}
+
+/**
+ * Returns the DOM element displaying a post-submit "check your email — we sent
+ * a sign-in link" screen, or `null` when no wait prompt is visible or a
+ * password field is present.
+ */
+export function findMagicLinkWaitAnchor(doc: Document): HTMLElement | null {
+  if (hasVisiblePasswordInTree(doc)) return null;
+  return findWaitPromptAnchorInRoot(doc);
 }
 
 /**
@@ -864,6 +904,5 @@ function scanWaitPromptInRoot(root: ParentNode, depth = 0): boolean {
  * the extension can burst-poll email/watcher tabs even when no OTP input exists.
  */
 export function hasMagicLinkWaitPrompt(doc: Document): boolean {
-  if (hasVisiblePasswordInTree(doc)) return false;
-  return scanWaitPromptInRoot(doc);
+  return findMagicLinkWaitAnchor(doc) !== null;
 }
