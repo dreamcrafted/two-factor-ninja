@@ -647,3 +647,34 @@ test('extractMagicLink rejects random tracker signatures, wrapped unsubscribe UR
     null,
   );
 });
+
+test('extractMagicLink rejects GitHub Actions CI emails, login return_to redirects, and URL-only links without auth intent', () => {
+  const ciSubject = '[dreamcrafted/two-factor-ninja-app] Run failed: ci - main (7c03fe1)';
+  const ciHtml = `
+    <p>[dreamcrafted/two-factor-ninja-app] ci workflow run</p>
+    <p>Commit message: add sign-in link indicator</p>
+    <a href="https://github.com/dreamcrafted/two-factor-ninja-app/actions/runs/50652774944">View results</a>
+    <a href="https://github.com/login?return_to=https%3A%2F%2Fgithub.com%2Fdreamcrafted%2Ftwo-factor-ninja-app%2Factions%2Fruns%2F50652774944">View workflow</a>
+    <a href="https://github.com/notifications/unsubscribe-auth/ABCDEF1234567890TOKEN">Unsubscribe</a>
+    <a href="https://github.com/notifications/unsubscribe_via_email/ABCDEF1234567890">Manage notifications</a>
+  `;
+  assert.equal(extractMagicLink(ciSubject, ciHtml), null);
+
+  // Non-auth email with auth-like URL and non-auth anchor text
+  assert.equal(
+    extractMagicLink(
+      'Your monthly billing invoice is ready.',
+      '<p>Thanks for your payment.</p><a href="https://app.example.com/auth/callback?token=abc123456">View invoice</a>',
+    ),
+    null,
+  );
+
+  // Legitimate sign-in email with generic anchor text still matches via message-level intent
+  assert.equal(
+    extractMagicLink(
+      'Your sign-in link is ready.',
+      '<p>Your sign-in link is ready.</p><a href="https://auth.acme.example/magic?token=xyz123456">Click here</a>',
+    ),
+    'https://auth.acme.example/magic?token=xyz123456',
+  );
+});

@@ -24,7 +24,22 @@ const NOISE_HOST_PREFIXES = [
 ] as const;
 
 const NOISE_PATH =
-  /\/(?:unsubscribe|privacy|terms|support|help|preferences|settings|articles?|blog|docs|faq|guide|changelog|learn|imageproxy|proxy)\b|\.(?:png|jpe?g|gif|svg|css|js|ico|woff2?)$/i;
+  /\/(?:unsubscribe(?:[a-z0-9_-]*)|notifications|beacon|mute|actions\/runs|commits?|pulls?|issues|discussions|comments|releases|privacy|terms|support|help|preferences|settings|articles?|blog|docs|faq|guide|changelog|learn|imageproxy|proxy)\b|\.(?:png|jpe?g|gif|svg|css|js|ico|woff2?)$/i;
+
+const NON_TOKEN_QUERY_PARAMS = new Set([
+  'ref',
+  'return',
+  'return_to',
+  'redirect',
+  'redirect_uri',
+  'next',
+  'continue',
+  'from',
+  'source',
+  'email_source',
+  'ref_campaign',
+  'ref_source',
+]);
 
 const DESTRUCTIVE_URL_PATH =
   /\/(?:revoke|deny|reject|block|lock|freeze|suspend|disable|logout|log[-_]?out|sign[-_]?out|signout|cancel|opt[-_]?out|optout|reset(?:[-_]?password)?|password[-_]?reset|forgot[-_]?password|change[-_]?password|delete[-_]?account|deactivate|close[-_]?account|report|flag|abuse|dispute|security[-_]?alert|activity)\b|[?&](?:action|op|intent|mode|type)=(?:revoke|deny|reject|block|lock|logout|signout|cancel|optout|reset|delete|report)\b/i;
@@ -59,6 +74,9 @@ const AUTH_QUERY_KEY =
 
 const AUTH_TEXT =
   /(?:sign\s+in|log\s+in|magic\s+link|verify\s+(?:your\s+)?email|confirm\s+(?:your\s+)?(?:email|sign[-\s]?in|log[-\s]?in)|one-click\s+(?:sign[-\s]?in|log[-\s]?in|login)|complete\s+(?:sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace)/i;
+
+const MESSAGE_AUTH_INTENT_RE =
+  /\b(?:sign\s*[- ]?in|log\s*[- ]?in|login|magic\s+link|one[-\s]?time\s+(?:link|sign[-\s]?in|log[-\s]?in|login|access)|one[-\s]?click|passwordless|verify\s+(?:your\s+)?(?:email|account|identity|sign[-\s]?in|log[-\s]?in)|confirm\s+(?:your\s+)?(?:email|account|sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace|access\s+your\s+account)\b/i;
 
 const BARE_URL_RE = /https:\/\/[^\s<>"')\]}]+/gi;
 
@@ -249,9 +267,10 @@ function isNoiseUrl(parsed: URL): boolean {
   return false;
 }
 
-function hasNonMarketingQueryParam(parsed: URL): boolean {
+function hasAuthPayloadParam(parsed: URL): boolean {
   for (const [key] of parsed.searchParams) {
-    if (!/^utm_/i.test(key) && key.toLowerCase() !== 'ref') {
+    const lower = key.toLowerCase();
+    if (!lower.startsWith('utm_') && !NON_TOKEN_QUERY_PARAMS.has(lower)) {
       return true;
     }
   }
@@ -275,7 +294,7 @@ function hasAuthUrlPathOrQuery(parsed: URL): boolean {
       if (token.length > 0 && AUTH_PATH_TOKEN.test(token)) return true;
     }
   }
-  if (hasNonMarketingQueryParam(parsed)) {
+  if (hasAuthPayloadParam(parsed)) {
     for (const [key] of parsed.searchParams) {
       if (AUTH_QUERY_KEY.test(key)) return true;
     }
@@ -292,6 +311,7 @@ function scoreAuthCandidate(
   rawUrl: string,
   anchorText: string,
   aroundText: string,
+  allowUrlOnly = true,
 ): number {
   if (!isSafeMagicLink(rawUrl)) return 0;
   const parsed = new URL(rawUrl);
@@ -303,7 +323,7 @@ function scoreAuthCandidate(
 
   let hasAuthUrl = false;
   if (hasAuthUrlPathOrQuery(parsed)) {
-    if (hasNonMarketingQueryParam(parsed)) {
+    if (hasAuthPayloadParam(parsed)) {
       hasAuthUrl = true;
     } else {
       const segments = parsed.pathname.split('/').filter((s) => s.length > 0);
@@ -314,7 +334,7 @@ function scoreAuthCandidate(
   }
   const hasAnchorText = AUTH_TEXT.test(anchorText);
   if (hasAuthUrl && hasAnchorText) return 4;
-  if (hasAuthUrl) return 3;
+  if (hasAuthUrl && (allowUrlOnly || AUTH_TEXT.test(aroundText))) return 3;
   if (hasAnchorText) return 2;
   if (AUTH_TEXT.test(aroundText)) return 1;
   return 0;
@@ -459,9 +479,27 @@ export function extractMagicLink(text: string, html = ''): string | null {
   let bestHref: string | null = null;
   let bestScore = 0;
 
+  const visibleHtml =
+    html.length > 0
+      ? stripTagsWithAlt(
+          stripBlockTagLinear(
+            stripBlockTagLinear(html.slice(0, MAX_RAW_HTML_CHARS), 'style'),
+            'script',
+          ),
+        )
+      : '';
+  const messageContext = `${text}\n${visibleHtml}`.trim();
+  const hasMessageIntent =
+    messageContext.length === 0 || MESSAGE_AUTH_INTENT_RE.test(messageContext);
+
   if (html.length > 0) {
     for (const anchor of scanHtmlAnchors(html)) {
-      const score = scoreAuthCandidate(anchor.href, anchor.text, anchor.around);
+      const score = scoreAuthCandidate(
+        anchor.href,
+        anchor.text,
+        anchor.around,
+        hasMessageIntent,
+      );
       if (score >= 2 && score > bestScore) {
         bestScore = score;
         bestHref = anchor.href;
@@ -477,7 +515,7 @@ export function extractMagicLink(text: string, html = ''): string | null {
     const around = boundedText
       .slice(Math.max(0, idx - 100), idx + match[0].length + 100)
       .replace(/\s+/g, ' ');
-    const score = scoreAuthCandidate(candidate, '', around);
+    const score = scoreAuthCandidate(candidate, '', around, hasMessageIntent);
     if (score >= 2 && score > bestScore) {
       bestScore = score;
       bestHref = candidate;
@@ -495,10 +533,19 @@ export function extractMagicLinkFromAnchors(
 ): string | null {
   let bestHref: string | null = null;
   let bestScore = 0;
+  const trimmedFallback = fallbackText.trim();
+  const hasMessageIntent =
+    trimmedFallback.length === 0 ||
+    MESSAGE_AUTH_INTENT_RE.test(trimmedFallback);
   for (const anchor of anchors) {
     const trimmed = anchor.href.trim();
     const href = options.fromDom ? trimmed : decodeBasicEntities(trimmed);
-    const score = scoreAuthCandidate(href, anchor.text, anchor.around ?? '');
+    const score = scoreAuthCandidate(
+      href,
+      anchor.text,
+      anchor.around ?? '',
+      hasMessageIntent,
+    );
     if (score >= 2 && score > bestScore) {
       bestScore = score;
       bestHref = href;
@@ -510,7 +557,7 @@ export function extractMagicLinkFromAnchors(
     const fromText = extractMagicLink(fallbackText);
     if (fromText) {
       // Only prefer fallbackText when it beats our best anchor score.
-      const textScore = scoreAuthCandidate(fromText, '', '');
+      const textScore = scoreAuthCandidate(fromText, '', '', hasMessageIntent);
       if (textScore > bestScore) return fromText;
     }
   }
