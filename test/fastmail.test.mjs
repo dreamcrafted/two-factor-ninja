@@ -642,3 +642,79 @@ test('P1 #19 & P2 #9: HTML whitespace collapse before slice, inline tag spacing,
       err.preserveSession === true,
   );
 });
+
+test('mailFrom skips HTML parts duplicated in textBody and strips raw HTML/CSS hex colors', () => {
+  const redditHtml = `
+    <html>
+      <head>
+        <!-- verification code placeholder comment -->
+        <style>.meta { color: #809399; background: #000001; }</style>
+      </head>
+      <body>
+        <p>Research before posting. &bull; 1 votes &middot; 6s ago</p>
+        <a href="https://click.redditmail.com/CL0/https:%2F%2Fwww.reddit.com%2Fr%2Fzen_browser%2Fcomments%2F1you65w%2Fthread%2F/1/010001/AbCdSsO123auth456token=452">View Reply</a>
+        <div>548 Market St., #16093, San Francisco, CA 94104-5401</div>
+      </body>
+    </html>
+  `;
+  const hits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-html-only',
+              subject: 'u/alice replied to your comment in r/zen_browser',
+              preview: 'Research before posting.',
+              from: [{ name: 'Reddit', email: 'noreply@redditmail.com' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              textBody: [{ partId: '1', type: 'text/html' }],
+              htmlBody: [{ partId: '1', type: 'text/html' }],
+              bodyValues: { '1': { value: redditHtml } },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+  assert.equal(hits.length, 1);
+  assert.doesNotMatch(hits[0].text, /<style|<html|#809399|#000001/i);
+  assert.match(hits[0].text, /•/);
+  assert.match(hits[0].text, /·/);
+  assert.equal(extractCode(hits[0].text), null);
+  assert.equal(hits[0].magicLink, null);
+});
+
+test('mailFrom converts text/html parts inside textBody even when htmlBody is absent', () => {
+  const hits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-html-in-textbody',
+              subject: 'Your sign-in code',
+              preview: 'Use 482913 to continue',
+              from: [{ name: 'Acme', email: 'no-reply@acme.example' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              textBody: [{ partId: '1', type: 'text/html' }],
+              bodyValues: {
+                '1': {
+                  value:
+                    '<html><style>p{color:#123456}</style><body><p>Your code is <strong>482913</strong></p></body></html>',
+                },
+              },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+  assert.equal(hits.length, 1);
+  assert.doesNotMatch(hits[0].text, /<html|<style|#123456/i);
+  assert.equal(extractCode(hits[0].text), '482913');
+});

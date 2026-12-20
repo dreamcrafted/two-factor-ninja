@@ -8,6 +8,8 @@ const NOISE_DOMAINS = [
   'linkedin.com',
   'instagram.com',
   'youtube.com',
+  'fastmailusercontent.com',
+  'googleusercontent.com',
 ] as const;
 
 const NOISE_HOST_PREFIXES = [
@@ -22,7 +24,7 @@ const NOISE_HOST_PREFIXES = [
 ] as const;
 
 const NOISE_PATH =
-  /\/(?:unsubscribe|privacy|terms|support|help|preferences|settings|articles?|blog|docs|faq|guide|changelog|learn)\b|\.(?:png|jpe?g|gif|svg|css|js|ico|woff2?)$/i;
+  /\/(?:unsubscribe|privacy|terms|support|help|preferences|settings|articles?|blog|docs|faq|guide|changelog|learn|imageproxy|proxy)\b|\.(?:png|jpe?g|gif|svg|css|js|ico|woff2?)$/i;
 
 const DESTRUCTIVE_URL_PATH =
   /\/(?:revoke|deny|reject|block|lock|freeze|suspend|disable|logout|log[-_]?out|sign[-_]?out|signout|cancel|opt[-_]?out|optout|reset(?:[-_]?password)?|password[-_]?reset|forgot[-_]?password|change[-_]?password|delete[-_]?account|deactivate|close[-_]?account|report|flag|abuse|dispute|security[-_]?alert|activity)\b|[?&](?:action|op|intent|mode|type)=(?:revoke|deny|reject|block|lock|logout|signout|cancel|optout|reset|delete|report)\b/i;
@@ -48,8 +50,12 @@ const OPEN_REDIRECT_PARAMS = [
   'r',
 ] as const;
 
-const AUTH_URL =
-  /(?:login|signin|sign-in|sign_in|auth|magic|verify|confirm|callback|sso|session|token|one[-_]?time|email[-_]?link|passwordless)/i;
+const AUTH_PATH_TOKEN =
+  /^(?:login|signin|sign-in|sign_in|auth|magic|verify|confirm|callback|sso|session|token|one-time|one_time|onetime|email-link|email_link|passwordless)$/i;
+const AUTH_PATH_PHRASE =
+  /(?:^|[-_.])(?:sign[-_]?in|one[-_]?time|email[-_]?link)(?:$|[-_.])/i;
+const AUTH_QUERY_KEY =
+  /(?:^|[-_])(?:login|signin|auth|magic|verify|confirm|callback|sso|session|token|one[-_]?time|passwordless)(?:$|[-_])|token$/i;
 
 const AUTH_TEXT =
   /(?:sign\s+in|log\s+in|magic\s+link|verify\s+(?:your\s+)?email|confirm\s+(?:your\s+)?(?:email|sign[-\s]?in|log[-\s]?in)|one-click\s+(?:sign[-\s]?in|log[-\s]?in|login)|complete\s+(?:sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace)/i;
@@ -226,6 +232,19 @@ function isNoiseUrl(parsed: URL): boolean {
   if (DESTRUCTIVE_URL_PATH.test(`${parsed.pathname}${parsed.search}`)) {
     return true;
   }
+  if (/%2f/i.test(parsed.pathname)) {
+    try {
+      const decodedPath = decodeURIComponent(parsed.pathname);
+      if (
+        NOISE_PATH.test(decodedPath) ||
+        DESTRUCTIVE_URL_PATH.test(decodedPath)
+      ) {
+        return true;
+      }
+    } catch {
+      // Malformed percent-encoding; skip decoded path checks.
+    }
+  }
   if (isOpenRedirect(parsed)) return true;
   return false;
 }
@@ -234,6 +253,31 @@ function hasNonMarketingQueryParam(parsed: URL): boolean {
   for (const [key] of parsed.searchParams) {
     if (!/^utm_/i.test(key) && key.toLowerCase() !== 'ref') {
       return true;
+    }
+  }
+  return false;
+}
+
+function hasAuthUrlPathOrQuery(parsed: URL): boolean {
+  for (const segment of parsed.pathname.split('/')) {
+    if (segment.length === 0) continue;
+    if (
+      segment.includes(':') ||
+      segment.includes('=') ||
+      /%2f/i.test(segment)
+    ) {
+      continue;
+    }
+    if (AUTH_PATH_TOKEN.test(segment) || AUTH_PATH_PHRASE.test(segment)) {
+      return true;
+    }
+    for (const token of segment.split(/[-_.]/)) {
+      if (token.length > 0 && AUTH_PATH_TOKEN.test(token)) return true;
+    }
+  }
+  if (hasNonMarketingQueryParam(parsed)) {
+    for (const [key] of parsed.searchParams) {
+      if (AUTH_QUERY_KEY.test(key)) return true;
     }
   }
   return false;
@@ -257,9 +301,8 @@ function scoreAuthCandidate(
     return 0;
   }
 
-  const pathAndQuery = `${parsed.pathname}${parsed.search}`;
   let hasAuthUrl = false;
-  if (AUTH_URL.test(pathAndQuery)) {
+  if (hasAuthUrlPathOrQuery(parsed)) {
     if (hasNonMarketingQueryParam(parsed)) {
       hasAuthUrl = true;
     } else {

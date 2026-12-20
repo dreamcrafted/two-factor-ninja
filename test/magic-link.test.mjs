@@ -582,3 +582,52 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
     globalThis.HTMLElement = prevHtmlElement;
   }
 });
+
+test('extractMagicLink rejects random tracker signatures, wrapped unsubscribe URLs, webmail proxies, and auth substrings', () => {
+  // SES/Reddit click-tracker URL whose random Base64 signature contains sso/auth/token
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://click.redditmail.com/CL0/https:%2F%2Fwww.reddit.com%2Fr%2Fzen_browser%2Fcomments%2F1you65w%2Fthread%2F/1/010001a291b6c06c/AbCdSsO123auth456token=452">View Reply</a>',
+    ),
+    null,
+  );
+  // Percent-encoded unsubscribe path inside a click tracker
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://click.redditmail.com/CL0/https:%2F%2Fwww.reddit.com%2Fmail%2Funsubscribe%2F1qqwyp7qh5?token=abc123456">Unsubscribe</a>',
+    ),
+    null,
+  );
+  // Webmail asset/image proxy URLs
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://www.fastmailusercontent.com/imageproxy?url=https%3A%2F%2Fexample.com%2Flogo.png&amp;token=abcdef123456">View</a>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://ci3.googleusercontent.com/meips/ADKq_token_sso=s0-d-e1-ft">View</a>',
+    ),
+    null,
+  );
+  // Non-auth path segments that merely contain auth substrings
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://example.com/author/jane-doe-1234567890">Read bio</a>',
+    ),
+    null,
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://example.com/blossom-festival-2026?utm_source=email">Festival info</a>',
+    ),
+    null,
+  );
+});

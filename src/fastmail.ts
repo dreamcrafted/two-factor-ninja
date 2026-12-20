@@ -242,6 +242,8 @@ const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
   lsquo: "'",
   rdquo: '"',
   ldquo: '"',
+  bull: '\u2022',
+  middot: '\u00B7',
 };
 
 /** Single-pass HTML entity decoder (avoids double-decoding `&amp;lt;`). */
@@ -390,19 +392,30 @@ function htmlToText(rawHtml: string): string {
   return collapseTextWhitespace(decodeHtml(stripped));
 }
 
+function isHtmlPartType(part: Record<string, unknown>): boolean {
+  return (
+    typeof part.type === 'string' &&
+    /^(?:text\/html|application\/xhtml)/i.test(part.type.trim())
+  );
+}
+
 function rawParts(
   record: Record<string, unknown>,
   key: 'textBody' | 'htmlBody',
-): string[] {
+): { partId: string; type?: string; value: string }[] {
   const values = isRecord(record.bodyValues) ? record.bodyValues : {};
   const parts = record[key];
   if (!Array.isArray(parts)) return [];
-  const chunks: string[] = [];
+  const chunks: { partId: string; type?: string; value: string }[] = [];
   for (const part of parts) {
     if (!isRecord(part) || typeof part.partId !== 'string') continue;
     const value = values[part.partId];
     if (!isRecord(value) || typeof value.value !== 'string') continue;
-    chunks.push(value.value);
+    chunks.push({
+      partId: part.partId,
+      ...(typeof part.type === 'string' ? { type: part.type } : {}),
+      value: value.value,
+    });
   }
   return chunks;
 }
@@ -417,10 +430,20 @@ function mailHit(value: unknown): MailHit | null {
   }
   const subject = collapseTextWhitespace(stringField(value, 'subject'));
   const preview = collapseTextWhitespace(stringField(value, 'preview'));
-  const plainParts = rawParts(value, 'textBody');
-  const rawHtml = rawParts(value, 'htmlBody')
-    .join('\n')
-    .slice(0, MAX_BODY_VALUE_BYTES);
+  const htmlEntries = rawParts(value, 'htmlBody');
+  const htmlPartIds = new Set(htmlEntries.map((entry) => entry.partId));
+  const htmlParts = htmlEntries.map((entry) => entry.value);
+  const plainParts: string[] = [];
+  for (const entry of rawParts(value, 'textBody')) {
+    if (htmlPartIds.has(entry.partId)) continue;
+    if (isHtmlPartType(entry)) {
+      htmlPartIds.add(entry.partId);
+      htmlParts.push(entry.value);
+      continue;
+    }
+    plainParts.push(entry.value);
+  }
+  const rawHtml = htmlParts.join('\n').slice(0, MAX_BODY_VALUE_BYTES);
   const plainBody = collapseTextWhitespace(
     plainParts.join('\n').slice(0, MAX_BODY_VALUE_BYTES),
   );
