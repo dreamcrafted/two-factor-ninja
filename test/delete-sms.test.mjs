@@ -156,5 +156,5 @@ test('confirmsSingleMessageDelete rejects empty and non-Latin global dialogs; te
     delaySource,
   );
   assert.ok(match && match[1]);
-  assert.equal(Number(match[1].replaceAll('_', '')), 10_000);
+  assert.equal(Number(match[1].replaceAll('_', '')), 5_000);
 });

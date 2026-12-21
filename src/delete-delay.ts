@@ -1,1 +1,1 @@
-export const DELETE_DELAY_MS = 10_000;
+export const DELETE_DELAY_MS = 5_000;

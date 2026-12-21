@@ -11,7 +11,7 @@ This repository contains the security-critical parsing, autofill, phishing-guard
 | [`src/extract-code.ts`](src/extract-code.ts) | Keyword-proximity & colon-fallback 4–8 character numeric and alphanumeric OTP extraction (`isOtpCode`, filtering phone numbers and non-OTP tokens) |
 | [`src/fill-otp.ts`](src/fill-otp.ts) | Single and multi-box OTP field detection (including open Shadow DOM), React/Vue-safe value setting, and conditional form submit heuristics |
 | [`src/delete-sms.ts`](src/delete-sms.ts) | Single incoming SMS bubble matching and strict single-message delete confirmation dialog guard (`confirmsSingleMessageDelete`) |
-| [`src/delete-delay.ts`](src/delete-delay.ts) | Default 10-second (`DELETE_DELAY_MS`) cancelable cleanup window constant |
+| [`src/delete-delay.ts`](src/delete-delay.ts) | Default 5-second (`DELETE_DELAY_MS`) cancelable cleanup window constant |
 | [`src/domain-match.ts`](src/domain-match.ts) | Sender-brand vs. active-hostname confidence check for cross-domain mismatch warnings |
 | [`src/magic-link.ts`](src/magic-link.ts) | `https:`-only magic sign-in link validation (`isSafeMagicLink`), extraction, and anti-danger-button confirmation heuristics |
 | [`src/fastmail.ts`](src/fastmail.ts) | Fastmail JMAP session & inbox sync (`fastmailApiUrl` HTTPS host allowlist for `fastmail.com` / `fastmailusercontent.com`), token scrubbing, and Trash-only move (`role: 'trash'`) |
