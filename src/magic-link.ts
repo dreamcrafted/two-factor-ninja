@@ -39,6 +39,17 @@ const NON_TOKEN_QUERY_PARAMS = new Set([
   'email_source',
   'ref_campaign',
   'ref_source',
+  'lang',
+  'locale',
+  'hl',
+  'tab',
+  'view',
+  'page',
+  'section',
+  'fbclid',
+  'gclid',
+  'mc_cid',
+  'mc_eid',
 ]);
 
 const DESTRUCTIVE_URL_PATH =
@@ -46,6 +57,9 @@ const DESTRUCTIVE_URL_PATH =
 
 const DESTRUCTIVE_TEXT =
   /\b(?:revoke|deny|reject|block|lock(?:\s+(?:my|your|the)?\s*account)?|freeze|suspend|log\s*out|sign\s*out|cancel|opt\s*out|unsubscribe|reset(?:\s+(?:my|your)?\s*password)?|not\s+me|wasn['\u2019]?t\s+me|didn['\u2019]?t\s+(?:request|sign\s*in|authorize)|was\s+not\s+me|review\s+(?:activity|security|devices?|sessions?)|secure\s+(?:my|your)\s+account|report\s+(?:this|suspicious|fraud|phishing)|manage\s+(?:devices?|sessions?|preferences)|track\s+(?:your\s+)?(?:order|shipment|package)|view\s+(?:order|receipt|invoice))\b/i;
+
+const NON_AUTH_CTA_TEXT =
+  /\b(?:(?:view|see|check|download|read|review)\s+(?:my\s+|your\s+|the\s+|latest\s+|account\s+)?(?:balance|statements?|bills?|invoices?|receipts?|orders?|payments?|messages?|documents?|details|summary|reports?|billing)|(?:pay|make)\s+(?:my\s+|your\s+|a\s+)?(?:bill|balance|invoice|payment|now)|(?:update|edit|change)\s+(?:my\s+|your\s+)?(?:payment|billing|card|settings|preferences|profile|contact\s+info(?:rmation)?|notifications?)|manage\s+(?:my\s+|your\s+)?(?:account|billing|subscriptions?|payments?|notifications?|settings))\b/i;
 
 const OPEN_REDIRECT_PATH_RE =
   /^\/(?:url|redirect|redir|out|goto|away|exit|leave|external)\b/i;
@@ -267,6 +281,101 @@ function isNoiseUrl(parsed: URL): boolean {
   return false;
 }
 
+const PASCAL_OR_CAMEL_WORD_RE = /^[a-z]*(?:[A-Z][a-z]{2,})*$/;
+const STATIC_DOC_EXT_RE = /\.(?:html?|aspx?|php|jsp|cfm)$/i;
+const ENCODED_URL_CHARS_RE = /%(?:2f|3f|3d)/i;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function countCaseTransitions(value: string): number {
+  let transitions = 0;
+  let prevCase: 'lower' | 'upper' | null = null;
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    const isLower = code >= 97 && code <= 122;
+    const isUpper = code >= 65 && code <= 90;
+    if (!isLower && !isUpper) {
+      prevCase = null;
+      continue;
+    }
+    const currCase = isLower ? 'lower' : 'upper';
+    if (prevCase !== null && prevCase !== currCase) {
+      transitions += 1;
+    }
+    prevCase = currCase;
+  }
+  return transitions;
+}
+
+function looksLikeOpaqueToken(raw: string, minLen: number): boolean {
+  const value = raw.trim();
+  if (value.length < minLen) return false;
+  if (STATIC_DOC_EXT_RE.test(value) && !ENCODED_URL_CHARS_RE.test(value)) {
+    return false;
+  }
+  if (value.length >= 12 && ENCODED_URL_CHARS_RE.test(value)) return true;
+  if (UUID_RE.test(value)) return true;
+  const minSinglePart = Math.min(minLen, 8);
+  let mixedMultiParts = 0;
+  for (const part of value.split('-')) {
+    if (part.length === 0) continue;
+    if (/[a-z]/i.test(part) && /\d/.test(part)) {
+      if (part.length >= minSinglePart) return true;
+      if (part.length >= 4) mixedMultiParts += 1;
+    }
+  }
+  if (mixedMultiParts >= 2) return true;
+  if (/^\d{16,}$/.test(value)) return true;
+  if (
+    value.length >= 16 &&
+    !PASCAL_OR_CAMEL_WORD_RE.test(value) &&
+    countCaseTransitions(value) >= 4
+  ) {
+    return true;
+  }
+  if (value.length >= 12 && /(?:~~|==)$/.test(value)) return true;
+  return false;
+}
+
+function hasOpaqueUrlPayload(parsed: URL): boolean {
+  for (const [key, value] of parsed.searchParams) {
+    const lower = key.toLowerCase();
+    if (
+      !lower.startsWith('utm_') &&
+      !NON_TOKEN_QUERY_PARAMS.has(lower) &&
+      looksLikeOpaqueToken(value, 6)
+    ) {
+      return true;
+    }
+  }
+  for (const segment of parsed.pathname.split('/')) {
+    if (segment.length > 0 && looksLikeOpaqueToken(segment, 10)) {
+      return true;
+    }
+  }
+  if (parsed.hash.length > 1) {
+    const fragment = parsed.hash.slice(1);
+    if (looksLikeOpaqueToken(fragment, 12)) return true;
+    if (fragment.includes('=')) {
+      const qIndex = fragment.indexOf('?');
+      const params = new URLSearchParams(
+        qIndex >= 0 ? fragment.slice(qIndex + 1) : fragment,
+      );
+      for (const [key, value] of params) {
+        const lower = key.toLowerCase();
+        if (
+          !lower.startsWith('utm_') &&
+          !NON_TOKEN_QUERY_PARAMS.has(lower) &&
+          looksLikeOpaqueToken(value, 6)
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function hasAuthPayloadParam(parsed: URL): boolean {
   for (const [key] of parsed.searchParams) {
     const lower = key.toLowerCase();
@@ -304,7 +413,7 @@ function hasAuthUrlPathOrQuery(parsed: URL): boolean {
 
 /**
  * Scores a candidate magic link:
- * 0 = reject, 1 = context-only (never returned), 2 = anchor label auth intent,
+ * 0 = reject, 1 = context-only (never returned), 2 = anchor label auth intent + opaque URL payload,
  * 3 = auth URL with token/query, 4 = auth URL + anchor label auth intent.
  */
 function scoreAuthCandidate(
@@ -317,7 +426,10 @@ function scoreAuthCandidate(
   const parsed = new URL(rawUrl);
   if (isNoiseUrl(parsed)) return 0;
 
-  if (anchorText.length > 0 && DESTRUCTIVE_TEXT.test(anchorText)) {
+  if (
+    anchorText.length > 0 &&
+    (DESTRUCTIVE_TEXT.test(anchorText) || NON_AUTH_CTA_TEXT.test(anchorText))
+  ) {
     return 0;
   }
 
@@ -327,7 +439,11 @@ function scoreAuthCandidate(
       hasAuthUrl = true;
     } else {
       const segments = parsed.pathname.split('/').filter((s) => s.length > 0);
-      if (segments.some((segment) => segment.length >= 10)) {
+      if (
+        segments.some(
+          (segment) => segment.length >= 10 && !STATIC_DOC_EXT_RE.test(segment),
+        )
+      ) {
         hasAuthUrl = true;
       }
     }
@@ -335,7 +451,7 @@ function scoreAuthCandidate(
   const hasAnchorText = AUTH_TEXT.test(anchorText);
   if (hasAuthUrl && hasAnchorText) return 4;
   if (hasAuthUrl && (allowUrlOnly || AUTH_TEXT.test(aroundText))) return 3;
-  if (hasAnchorText) return 2;
+  if (hasAnchorText && hasOpaqueUrlPayload(parsed)) return 2;
   if (AUTH_TEXT.test(aroundText)) return 1;
   return 0;
 }

@@ -707,10 +707,22 @@ test('extractMagicLinkFromAnchors handles fromDom entity handling, intent gating
     null,
   );
 
-  // fallbackText (score 3) beats score-2 anchor, but NOT score-3 anchor
+  // fallbackText (score 3) beats score-2 anchor (and plain non-opaque anchor), but NOT score-3 anchor
   assert.equal(
     extractMagicLinkFromAnchors(
       [{ href: 'https://acme.example/go', text: 'Sign in' }],
+      'Use this sign-in link: https://auth.acme.example/magic?token=fallback123',
+    ),
+    'https://auth.acme.example/magic?token=fallback123',
+  );
+  assert.equal(
+    extractMagicLinkFromAnchors(
+      [
+        {
+          href: 'https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2',
+          text: 'Sign in',
+        },
+      ],
       'Use this sign-in link: https://auth.acme.example/magic?token=fallback123',
     ),
     'https://auth.acme.example/magic?token=fallback123',
@@ -1153,4 +1165,96 @@ test('findMagicLinkWaitAnchor covers leafOnly, 200-node cap, 4-chunk window, inv
   } finally {
     globalThis.HTMLElement = prevHtmlElement;
   }
+});
+
+test('extractMagicLink rejects static portal login links and transactional CTAs while preserving opaque magic links', () => {
+  // Sanitized account statement portal email
+  const statementSubject = 'Your Account Statement is Ready';
+  const statementHtml = `
+    <p>Dear Resident,</p>
+    <p>Your latest account statement is now available on the Owner / Resident Portal.</p>
+    <a href ="https://resident.portal.example/home">Log In to View Balance</a>
+    <p>Thank you for choosing electronic delivery.</p>
+  `;
+  assert.equal(extractMagicLink(statementSubject, statementHtml), null);
+
+  // Static portal/login URLs with plain "Log In" / "Sign in" anchor text
+  const staticUrls = [
+    'https://portal.example/',
+    'https://portal.example/home',
+    'https://portal.example/login',
+    'https://portal.example/sign-in',
+    'https://portal.example/login?return_to=%2Fbilling',
+    'https://portal.example/login?utm_source=email',
+    'https://portal.example/account-statement',
+    'https://portal.example/OnlineBankingPortal',
+    'https://portal.example/statement-2026',
+    'https://portal.example/home?tab=balance',
+    'https://portal.example/Login.aspx',
+  ];
+  for (const url of staticUrls) {
+    assert.equal(
+      extractMagicLink('', `<a href="${url}">Log In</a>`),
+      null,
+      `expected static URL to be rejected: ${url}`,
+    );
+    assert.equal(
+      extractMagicLink('', `<a href="${url}">Sign in</a>`),
+      null,
+      `expected static URL to be rejected: ${url}`,
+    );
+  }
+
+  // Click-tracker URLs with transactional non-auth CTA labels
+  const trackerUrls = [
+    'https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2',
+    'https://go.sparkpostmail.com/f/a/AbCdEfGhIjKlMn~~/AAA0VBA~/DOTmWqHIQF8Tm6NSkNV43GJd',
+  ];
+  const ctaLabels = [
+    'Log In to View Balance',
+    'Sign in to view your statement',
+    'Log in to pay your bill',
+    'Log in to download invoice',
+    'Sign in to manage billing',
+    'Log in to view messages',
+  ];
+  for (const url of trackerUrls) {
+    for (const label of ctaLabels) {
+      assert.equal(
+        extractMagicLink('', `<a href="${url}">${label}</a>`),
+        null,
+        `expected transactional CTA "${label}" on ${url} to be rejected`,
+      );
+    }
+  }
+
+  // Legitimate magic links wrapped in ESP click trackers / opaque payloads still extract
+  const legitimateLinks = [
+    'https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2',
+    'https://go.sparkpostmail.com/f/a/AbCdEfGhIjKlMn~~/AAA0VBA~/DOTmWqHIQF8Tm6NSkNV43GJd',
+    'https://email.mg.acme.example/c/eJw1zMsKwjAQBdB_9xK2',
+    'https://acme.example/m/550e8400-e29b-41d4-a716-446655440000',
+    'https://acme.example/#access_token=eyJhbGciOiJIUzI1NiJ9',
+  ];
+  for (const url of legitimateLinks) {
+    assert.equal(
+      extractMagicLink('', `<a href="${url}">Sign in to Acme</a>`),
+      url,
+      `expected opaque magic link to be accepted: ${url}`,
+    );
+    assert.equal(
+      extractMagicLink('', `<a href="${url}">Log in</a>`),
+      url,
+      `expected opaque magic link to be accepted: ${url}`,
+    );
+  }
+
+  // Linear-time safety on a long non-matching path segment
+  const longSegment = `https://portal.example/${'a'.repeat(10_000)}!`;
+  const start = Date.now();
+  assert.equal(
+    extractMagicLink('', `<a href="${longSegment}">Sign in</a>`),
+    null,
+  );
+  assert.ok(Date.now() - start < 500);
 });
