@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { extractCode } from '../dist-test/extract-code.mjs';
 import {
   extractMagicLink,
   extractMagicLinkFromAnchors,
@@ -823,7 +824,19 @@ test('isOpenRedirect, malformed %2f pathname, path-only segment length, aroundTe
       ],
       'Your sign-in link is ready.',
     ),
-    'https://auth.acme.example/sign-in-ok',
+    null,
+  );
+  assert.equal(
+    extractMagicLinkFromAnchors(
+      [
+        {
+          href: 'https://auth.acme.example/sign-in-ok987654',
+          text: 'Click here',
+        },
+      ],
+      'Your sign-in link is ready.',
+    ),
+    'https://auth.acme.example/sign-in-ok987654',
   );
 
   // allowUrlOnly=false rescued by AUTH_TEXT.test(aroundText)
@@ -1257,4 +1270,43 @@ test('extractMagicLink rejects static portal login links and transactional CTAs 
     null,
   );
   assert.ok(Date.now() - start < 500);
+});
+
+test('extractMagicLink and extractCode reject Chase secure message notification and static auth query links', () => {
+  const subject = 'RE: Account inquiry';
+  const html = `
+    <h1>Sign in to read your new secure message</h1>
+    <p>Here's what it's about: RE: Account inquiry</p>
+    <p>We encourage you to sign in to read your <a href="https://www.chase.com/digital/login-secure-message">Secure Message</a> because it contains specific information about your account.</p>
+    <ul>
+      <li>From Chase Mobile, go to your profile and choose "Secure Message Center."</li>
+      <li>At <a href="https://www.chase.com/digital/login-secure-message">chase.com/SecureMessages</a>, just sign in to your account.</li>
+      <li>The secure message will expire on 03/21/2027.</li>
+    </ul>
+    <p>Securely access your accounts with the <a href="https://www.chase.com/digital/mobile-banking">Chase Mobile app</a> or <a href="https://secure.chase.com/web/auth/nav?navKey=requestDashboard">chase.com</a>.</p>
+    <p>If you have concerns visit <a href="https://www.chase.com/digital/customer-service">chase.com/CustomerService</a> or our <a href="https://www.chase.com/digital/resources/privacy-security">Security Center</a>.</p>
+  `;
+  const plain =
+    'Sign in to read your new secure message. RE: Account inquiry. ' +
+    'We encourage you to sign in to read your Secure Message at https://www.chase.com/digital/login-secure-message ' +
+    'or https://secure.chase.com/web/auth/nav?navKey=requestDashboard. The secure message will expire on 03/21/2027.';
+
+  assert.equal(extractMagicLink(subject, html), null);
+  assert.equal(extractMagicLink(plain, ''), null);
+  assert.equal(extractMagicLink(plain, html), null);
+  assert.equal(extractCode(`${subject}\n${plain}`), null);
+
+  // Static portal query flags without opaque tokens must also be rejected
+  for (const url of [
+    'https://portal.example.com/signin?auth=required',
+    'https://portal.example.com/account?login=true',
+    'https://portal.example.com/dashboard?session=expired',
+    'https://secure.example.com/web/auth/nav?navKey=requestDashboard',
+  ]) {
+    assert.equal(
+      extractMagicLink('Sign in to view your account', `<a href="${url}">Sign in</a>`),
+      null,
+      `expected static portal link to be rejected: ${url}`,
+    );
+  }
 });

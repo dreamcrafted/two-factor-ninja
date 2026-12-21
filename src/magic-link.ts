@@ -84,7 +84,10 @@ const AUTH_PATH_TOKEN =
 const AUTH_PATH_PHRASE =
   /(?:^|[-_.])(?:sign[-_]?in|one[-_]?time|email[-_]?link)(?:$|[-_.])/i;
 const AUTH_QUERY_KEY =
-  /(?:^|[-_])(?:login|signin|auth|magic|verify|confirm|callback|sso|session|token|one[-_]?time|passwordless)(?:$|[-_])|token$/i;
+  /(?:^|[-_])(?:login|signin|auth|magic|verify|confirm|callback|sso|session|token|code|oobcode|otp|ticket|nonce|sig|signature|one[-_]?time|passwordless)(?:$|[-_])|(?:token|code)$/i;
+
+const NON_TOKEN_QUERY_VALUES =
+  /^(?:true|false|yes|no|required|expired|timeout|standard|default|email|password|web|mobile|desktop)$/i;
 
 const AUTH_TEXT =
   /(?:sign\s+in|log\s+in|magic\s+link|verify\s+(?:your\s+)?email|confirm\s+(?:your\s+)?(?:email|sign[-\s]?in|log[-\s]?in)|one-click\s+(?:sign[-\s]?in|log[-\s]?in|login)|complete\s+(?:sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace)/i;
@@ -376,10 +379,21 @@ function hasOpaqueUrlPayload(parsed: URL): boolean {
   return false;
 }
 
-function hasAuthPayloadParam(parsed: URL): boolean {
-  for (const [key] of parsed.searchParams) {
+function hasAuthTokenQueryParam(parsed: URL): boolean {
+  for (const [key, value] of parsed.searchParams) {
     const lower = key.toLowerCase();
-    if (!lower.startsWith('utm_') && !NON_TOKEN_QUERY_PARAMS.has(lower)) {
+    if (lower.startsWith('utm_') || NON_TOKEN_QUERY_PARAMS.has(lower)) {
+      continue;
+    }
+    const trimmed = value.trim();
+    if (trimmed.length === 0) continue;
+    if (looksLikeOpaqueToken(trimmed, 6)) return true;
+    if (
+      AUTH_QUERY_KEY.test(key) &&
+      trimmed.length >= 6 &&
+      !NON_TOKEN_QUERY_VALUES.test(trimmed) &&
+      !/^https?:\/\//i.test(trimmed)
+    ) {
       return true;
     }
   }
@@ -403,7 +417,7 @@ function hasAuthUrlPathOrQuery(parsed: URL): boolean {
       if (token.length > 0 && AUTH_PATH_TOKEN.test(token)) return true;
     }
   }
-  if (hasAuthPayloadParam(parsed)) {
+  if (hasAuthTokenQueryParam(parsed)) {
     for (const [key] of parsed.searchParams) {
       if (AUTH_QUERY_KEY.test(key)) return true;
     }
@@ -435,17 +449,8 @@ function scoreAuthCandidate(
 
   let hasAuthUrl = false;
   if (hasAuthUrlPathOrQuery(parsed)) {
-    if (hasAuthPayloadParam(parsed)) {
+    if (hasOpaqueUrlPayload(parsed) || hasAuthTokenQueryParam(parsed)) {
       hasAuthUrl = true;
-    } else {
-      const segments = parsed.pathname.split('/').filter((s) => s.length > 0);
-      if (
-        segments.some(
-          (segment) => segment.length >= 10 && !STATIC_DOC_EXT_RE.test(segment),
-        )
-      ) {
-        hasAuthUrl = true;
-      }
     }
   }
   const hasAnchorText = AUTH_TEXT.test(anchorText);

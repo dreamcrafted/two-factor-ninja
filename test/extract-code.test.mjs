@@ -234,3 +234,28 @@ test('closestCode tie-breaks, colonFallback guards, and isOtpCode bounds', () =>
   assert.equal(isOtpCode(undefined), false);
   assert.equal(isOtpCode({}), false);
 });
+
+test('extractCode ignores OTP keywords inside URLs and 4-digit years inside numeric dates', () => {
+  // Keyword `auth` inside URL path must not match nearby date years or unrelated numbers
+  assert.equal(
+    extractCode(
+      'The secure message will expire on 03/21/2027. Visit https://secure.chase.com/web/auth/nav?navKey=requestDashboard',
+    ),
+    null,
+  );
+  assert.equal(
+    extractCode(
+      'Your statement ref 482913 is ready at https://secure.example.com/web/auth/dashboard',
+    ),
+    null,
+  );
+
+  // Numeric date years are excluded even when an OTP keyword is nearby
+  assert.equal(extractCode('Your security code expires on 03/21/2027.'), null);
+  assert.equal(extractCode('Verification expires on 21.03.2027.'), null);
+  assert.equal(extractCode('Your verification expires 03/2027.'), null);
+  assert.equal(extractCode('Security check on 2027/03/21.'), null);
+
+  // Legitimate 4-digit year-like PIN still extracts
+  assert.equal(extractCode('Your PIN is 2027'), '2027');
+});

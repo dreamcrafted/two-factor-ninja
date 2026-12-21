@@ -59,6 +59,9 @@ const RANGE_UNIT_SUFFIX_RE =
   /^\s*(?:minutes?|mins?|seconds?|secs?|hours?|hrs?|days?|weeks?|months?|years?|%|percent|px|em|rem|am|pm)\b/i;
 const COPYRIGHT_OR_DATE_YEAR_RE =
   /(?:©|\(c\)|copyright|\bin|\bsince|\buntil|\bthrough|\bfrom|\bjan(?:uary)?|\bfeb(?:ruary)?|\bmar(?:ch)?|\bapr(?:il)?|\bmay|\bjune?|\bjuly?|\baug(?:ust)?|\bsep(?:t(?:ember)?)?|\boct(?:ober)?|\bnov(?:ember)?|\bdec(?:ember)?)\s*$/i;
+const NUMERIC_DATE_BEFORE_YEAR_RE =
+  /(?:\b\d{1,2}[/.-]\d{1,2}[/.-]|\b\d{1,2}\/)$/;
+const NUMERIC_DATE_AFTER_YEAR_RE = /^[/.-]\d{1,2}[/.-]\d{1,2}\b/;
 const NON_OTP_PREFIX_RE =
   /(?:\b(?:order|invoice|ticket|case|tracking|receipt|ref(?:erence)?(?:\s+(?:id|no|num|number))?|error(?:\s+code)?|status(?:\s+code)?|http(?:\s+status)?|port|ext(?:ension)?|apt|suite|unit|p\.?o\.?\s*box|zip(?:\s+code)?|postal(?:\s+code)?|area(?:\s+code)?|country(?:\s+code)?|promo(?:\s+code)?|coupon(?:\s+code)?|discount(?:\s+code)?|referral(?:\s+code)?|voucher(?:\s+code)?|gift(?:\s+code)?|invite(?:\s+code)?|sort(?:\s+code)?|product(?:\s+code)?|item(?:\s+code)?|routing(?:\s+number)?|account(?:\s+number)?|total|subtotal|amount|price|balance|fee|cost))\s*(?:(?:#|no\.?|num\.?|id)\s*)?[:=-]?\s*$/i;
 const COLON_EXCLUDED_BEFORE_RE =
@@ -135,9 +138,14 @@ function isExcludedByContext(
     }
   }
 
-  // Reject copyright / calendar years (e.g. "© 2026 Linear", "in 2026") while
-  // still allowing explicit OTPs like "Your PIN is 2026".
-  if (/^(?:19|20)\d{2}$/.test(code) && COPYRIGHT_OR_DATE_YEAR_RE.test(before)) {
+  // Reject copyright / calendar years (e.g. "© 2026 Linear", "in 2026", "03/21/2027")
+  // while still allowing explicit OTPs like "Your PIN is 2026".
+  if (
+    /^(?:19|20)\d{2}$/.test(code) &&
+    (COPYRIGHT_OR_DATE_YEAR_RE.test(before) ||
+      NUMERIC_DATE_BEFORE_YEAR_RE.test(before) ||
+      NUMERIC_DATE_AFTER_YEAR_RE.test(after))
+  ) {
     return true;
   }
 
@@ -244,12 +252,16 @@ function gap(
   return 0;
 }
 
-function closestCode(text: string, found: Candidate[]): string | null {
+function closestCode(
+  text: string,
+  found: Candidate[],
+  urlSpans: readonly Span[] = [],
+): string | null {
   if (found.length === 0) return null;
   const keywords = [
     ...spans(text, ASCII_KEYWORD),
     ...spans(text, OTHER_KEYWORD),
-  ];
+  ].filter((kw) => !urlSpans.some((u) => kw.start < u.end && kw.end > u.start));
   if (keywords.length === 0) return null;
 
   const isSingleCandidate = found.length === 1;
@@ -336,8 +348,9 @@ export function explainCode(text: string): {
     .trim();
   if (!linePreserved) return { code: null, candidates: [] };
 
+  const urlSpans = spans(linePreserved, URL_SPAN);
   const excludedSpans = [
-    ...spans(linePreserved, URL_SPAN),
+    ...urlSpans,
     ...spans(linePreserved, PHONE),
     ...localPhoneSpans(linePreserved),
   ];
@@ -356,7 +369,8 @@ export function explainCode(text: string): {
   }
 
   const code =
-    closestCode(linePreserved, all) ?? colonFallback(linePreserved, numeric);
+    closestCode(linePreserved, all, urlSpans) ??
+    colonFallback(linePreserved, numeric);
   return {
     code,
     candidates: unique,
