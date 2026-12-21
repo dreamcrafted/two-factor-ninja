@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" fill="none">
+  <defs>
+    <radialGradient id="core-glow-mint" cx="18%" cy="8%" r="48%">
+      <stop offset="0%" stop-color="#7dcea0" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#7dcea0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="core-glow-blue" cx="85%" cy="10%" r="42%">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#93c5fd" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="core-hero-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#101b30"/>
+      <stop offset="100%" stop-color="#0c1424"/>
+    </linearGradient>
+    <linearGradient id="core-card-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#111b30"/>
+      <stop offset="100%" stop-color="#0d1526"/>
+    </linearGradient>
+    <clipPath id="core-canvas-clip">
+      <rect x="1" y="1" width="1198" height="558" rx="20"/>
+    </clipPath>
+    <clipPath id="core-logo-clip">
+      <circle cx="28.5" cy="32" r="27"/>
+    </clipPath>
+    <marker id="core-arrow-mint" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#7dcea0"/>
+    </marker>
+    <marker id="core-arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#93c5fd"/>
+    </marker>
+    <marker id="core-arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#f0d78c"/>
+    </marker>
+  </defs>
+
+  <!-- Base Canvas -->
+  <g clip-path="url(#core-canvas-clip)">
+    <rect x="1" y="1" width="1198" height="558" rx="20" fill="#070b14"/>
+    <rect x="0" y="0" width="1200" height="560" fill="url(#core-glow-mint)"/>
+    <rect x="0" y="0" width="1200" height="560" fill="url(#core-glow-blue)"/>
+  </g>
+  <rect x="1" y="1" width="1198" height="558" rx="20" stroke="#1e293b" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <g transform="translate(32, 20) scale(0.625)">
+    <g clip-path="url(#core-logo-clip)">
+      <rect x="0" y="3" width="28.5" height="58" fill="#526278"/>
+      <rect x="28.5" y="3" width="28.5" height="58" fill="#2a364a"/>
+      <path d="M0 21.4Q28.5 14.2 57 21.4L57 27Q28.5 19.8 0 27Z" fill="#0b1322"/>
+    </g>
+    <path d="M53.2 20.5Q58.8 18 63.8 14.5Q62.6 21.2 54.6 24.2Z" fill="#7dcea0"/>
+    <path d="M54.6 23.2Q59.8 24 63.8 29.8Q58.2 31 53.4 27Z" fill="#7dcea0"/>
+    <circle cx="28.5" cy="32" r="27" stroke="#7c90ab" stroke-width="3"/>
+    <rect x="10.1" y="26.8" width="36.8" height="12.9" rx="6.45" fill="#0b1322"/>
+    <circle cx="16.6" cy="33.25" r="3.05" fill="#7dcea0"/>
+    <circle cx="24.54" cy="33.25" r="3.05" fill="#7dcea0"/>
+    <circle cx="32.46" cy="33.25" r="3.05" fill="#7dcea0"/>
+    <circle cx="40.4" cy="33.25" r="3.05" fill="#7dcea0"/>
+  </g>
+  <text x="84" y="39" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="20" font-weight="700" fill="#f8fafc" letter-spacing="-0.3">Two Factor Ninja</text>
+  <text x="84" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12.5" font-weight="500" fill="#94a3b8">Local-Only Security Core Architecture</text>
+
+  <!-- Header Status Pills -->
+  <rect x="854" y="26" width="212" height="28" rx="14" fill="#7dcea0" fill-opacity="0.12" stroke="#7dcea0" stroke-opacity="0.38" stroke-width="1"/>
+  <circle cx="878" cy="40" r="4" fill="#7dcea0"/>
+  <text x="890" y="44" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" fill="#7dcea0" letter-spacing="0.4">100% LOCAL · ZERO CLOUD</text>
+
+  <rect x="1078" y="26" width="90" height="28" rx="14" fill="#93c5fd" fill-opacity="0.12" stroke="#93c5fd" stroke-opacity="0.36" stroke-width="1"/>
+  <text x="1123" y="44" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" fill="#93c5fd" letter-spacing="0.4">AGPL-3.0</text>
+
+  <!-- Local Device Trust Boundary -->
+  <rect x="28" y="92" width="1144" height="406" rx="16" fill="#0b1120" fill-opacity="0.5" stroke="#334155" stroke-width="1.4" stroke-dasharray="6 5"/>
+  <rect x="46" y="80" width="290" height="24" rx="12" fill="#070b14" stroke="#334155" stroke-width="1"/>
+  <rect x="60" y="90" width="9" height="7" rx="1.5" fill="#7dcea0"/>
+  <path d="M62 90v-1.8a2.5 2.5 0 0 1 5 0V90" stroke="#7dcea0" stroke-width="1.3" fill="none"/>
+  <text x="77" y="96" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600" fill="#cbd5e1" letter-spacing="0.5">LOCAL DEVICE ONLY · ZERO CLOUD RELAY</text>
+
+  <!-- Column Headers -->
+  <text x="48" y="124" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#94a3b8" letter-spacing="0.8">01 · LOCAL SOURCES</text>
+  <text x="366" y="124" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#7dcea0" letter-spacing="0.8">02 · AUDITABLE CORE</text>
+  <text x="886" y="124" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#94a3b8" letter-spacing="0.8">03 · BROWSER ACTIONS</text>
+
+  <!-- Connectors: Col 1 -> Col 2 (Fan-in collector bus -> Stage 1) -->
+  <path d="M 314 186 L 330 186 Q 340 186 340 196 L 340 227" stroke="#93c5fd" stroke-width="1.75" stroke-opacity="0.8" fill="none"/>
+  <path d="M 314 302 L 330 302 Q 340 302 340 292 L 340 227" stroke="#93c5fd" stroke-width="1.75" stroke-opacity="0.8" fill="none"/>
+  <path d="M 314 428 L 330 428 Q 340 428 340 418 L 340 227" stroke="#93c5fd" stroke-width="1.75" stroke-opacity="0.8" fill="none"/>
+  <line x1="340" y1="227" x2="366" y2="227" stroke="#93c5fd" stroke-width="1.75" stroke-opacity="0.92" marker-end="url(#core-arrow-blue)"/>
+  <circle cx="340" cy="227" r="3" fill="#93c5fd"/>
+
+  <!-- Connectors: Col 2 -> Col 3 -->
+  <path d="M 834 310 C 862 310, 858 186, 886 186" stroke="#7dcea0" stroke-width="1.75" stroke-opacity="0.85" marker-end="url(#core-arrow-mint)"/>
+  <path d="M 834 334 C 860 334, 860 302, 886 302" stroke="#7dcea0" stroke-width="1.75" stroke-opacity="0.85" marker-end="url(#core-arrow-mint)"/>
+  <path d="M 834 421 C 860 421, 860 428, 886 428" stroke="#f0d78c" stroke-width="1.75" stroke-opacity="0.85" marker-end="url(#core-arrow-amber)"/>
+
+  <!-- Connector Ports -->
+  <circle cx="314" cy="186" r="3.5" fill="#93c5fd"/>
+  <circle cx="314" cy="302" r="3.5" fill="#93c5fd"/>
+  <circle cx="314" cy="428" r="3.5" fill="#93c5fd"/>
+  <circle cx="834" cy="310" r="3.5" fill="#7dcea0"/>
+  <circle cx="834" cy="334" r="3.5" fill="#7dcea0"/>
+  <circle cx="834" cy="421" r="3.5" fill="#f0d78c"/>
+
+  <!-- COLUMN 1: Local Sources (Unified Sky Blue) -->
+  <rect x="48" y="140" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
+  <rect x="48" y="152" width="3.5" height="68" rx="1.75" fill="#93c5fd"/>
+  <text x="68" y="177" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">Browser Tabs</text>
+  <rect x="252" y="162" width="46" height="20" rx="10" fill="#93c5fd" fill-opacity="0.14" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="275" y="176" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#93c5fd">DOM</text>
+  <text x="68" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Google Messages &amp; webmail DOM</text>
+
+  <rect x="48" y="256" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
+  <rect x="48" y="268" width="3.5" height="68" rx="1.75" fill="#93c5fd"/>
+  <text x="68" y="293" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">Fastmail JMAP</text>
+  <rect x="218" y="278" width="80" height="20" rx="10" fill="#93c5fd" fill-opacity="0.14" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="258" y="292" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#93c5fd">fastmail.ts</text>
+  <text x="68" y="321" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Direct HTTPS (fastmail.com only)</text>
+
+  <rect x="48" y="382" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
+  <rect x="48" y="394" width="3.5" height="68" rx="1.75" fill="#93c5fd"/>
+  <text x="68" y="419" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">macOS Companion</text>
+  <rect x="210" y="404" width="88" height="20" rx="10" fill="#93c5fd" fill-opacity="0.14" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="254" y="418" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#93c5fd">companion.ts</text>
+  <text x="68" y="447" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Local stdio · iMessage &amp; Apple Mail</text>
+
+  <!-- COLUMN 2: Auditable Core (Unified Mint Pipeline) -->
+  <rect x="366" y="140" width="468" height="334" rx="14" fill="url(#core-hero-bg)" stroke="#7dcea0" stroke-opacity="0.45" stroke-width="1.5"/>
+  <circle cx="386" cy="160" r="3.5" fill="#7dcea0"/>
+  <text x="398" y="164" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#f8fafc" letter-spacing="0.4">@two-factor-ninja/core</text>
+  <rect x="676" y="149" width="142" height="22" rx="11" fill="#7dcea0" fill-opacity="0.12" stroke="#7dcea0" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="747" y="164" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#7dcea0">STRICT TS · 8 MODULES</text>
+  <line x1="382" y1="178" x2="818" y2="178" stroke="#1e293b" stroke-width="1"/>
+
+  <!-- Stage 1 -->
+  <rect x="384" y="188" width="432" height="78" rx="10" fill="#0d1526" stroke="#263449" stroke-width="1"/>
+  <circle cx="401" cy="211" r="3" fill="#7dcea0"/>
+  <text x="412" y="215" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#f8fafc">1 · Parse &amp; Validate</text>
+  <rect x="610" y="200" width="98" height="20" rx="6" fill="#16233a" stroke="#2a3a54" stroke-width="1"/>
+  <text x="659" y="214" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#cbd5e1">extract-code</text>
+  <rect x="716" y="200" width="84" height="20" rx="6" fill="#16233a" stroke="#2a3a54" stroke-width="1"/>
+  <text x="758" y="214" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#cbd5e1">magic-link</text>
+  <text x="412" y="245" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#94a3b8">Extract 4–8 char OTPs &amp; verify https: sign-in links</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="600" y1="266" x2="600" y2="281" stroke="#7dcea0" stroke-opacity="0.72" stroke-width="1.5" marker-end="url(#core-arrow-mint)"/>
+
+  <!-- Stage 2 -->
+  <rect x="384" y="284" width="432" height="78" rx="10" fill="#0d1526" stroke="#263449" stroke-width="1"/>
+  <circle cx="401" cy="307" r="3" fill="#7dcea0"/>
+  <text x="412" y="311" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#f8fafc">2 · Phishing Guard &amp; Fill</text>
+  <rect x="626" y="296" width="96" height="20" rx="6" fill="#16233a" stroke="#2a3a54" stroke-width="1"/>
+  <text x="674" y="310" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#cbd5e1">domain-match</text>
+  <rect x="730" y="296" width="70" height="20" rx="6" fill="#16233a" stroke="#2a3a54" stroke-width="1"/>
+  <text x="765" y="310" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#cbd5e1">fill-otp</text>
+  <text x="412" y="341" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#94a3b8">Check sender domain &amp; fill iframes / open Shadow DOM</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="600" y1="362" x2="600" y2="377" stroke="#7dcea0" stroke-opacity="0.72" stroke-width="1.5" marker-end="url(#core-arrow-mint)"/>
+
+  <!-- Stage 3 -->
+  <rect x="384" y="380" width="432" height="78" rx="10" fill="#0d1526" stroke="#263449" stroke-width="1"/>
+  <circle cx="401" cy="403" r="3" fill="#7dcea0"/>
+  <text x="412" y="407" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#f8fafc">3 · Safe Cleanup</text>
+  <rect x="546" y="392" width="80" height="20" rx="6" fill="#16233a" stroke="#2a3a54" stroke-width="1"/>
+  <text x="586" y="406" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#cbd5e1">delete-sms</text>
+  <rect x="632" y="392" width="90" height="20" rx="6" fill="#16233a" stroke="#2a3a54" stroke-width="1"/>
+  <text x="677" y="406" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#cbd5e1">delete-delay</text>
+  <rect x="728" y="392" width="72" height="20" rx="6" fill="#16233a" stroke="#2a3a54" stroke-width="1"/>
+  <text x="764" y="406" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#cbd5e1">fastmail</text>
+  <text x="412" y="437" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#94a3b8">5s cancelable wait · single SMS or Trash-only move</text>
+
+  <!-- COLUMN 3: Browser Actions -->
+  <rect x="886" y="140" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
+  <rect x="886" y="152" width="3.5" height="68" rx="1.75" fill="#7dcea0"/>
+  <text x="906" y="177" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">Autofill Login</text>
+  <rect x="1088" y="162" width="48" height="20" rx="10" fill="#7dcea0" fill-opacity="0.14" stroke="#7dcea0" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="1112" y="176" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#7dcea0">FILL</text>
+  <text x="906" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Copy code, fill OTP field &amp; submit</text>
+
+  <rect x="886" y="256" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
+  <rect x="886" y="268" width="3.5" height="68" rx="1.75" fill="#7dcea0"/>
+  <text x="906" y="293" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">Status Toast</text>
+  <rect x="1098" y="278" width="38" height="20" rx="10" fill="#7dcea0" fill-opacity="0.14" stroke="#7dcea0" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="1117" y="292" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#7dcea0">UI</text>
+  <text x="906" y="321" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Shadow DOM popover w/ 5s cancel</text>
+
+  <!-- Vertical dashed cancel arrow Toast -> Cleanup -->
+  <line x1="1019" y1="348" x2="1019" y2="379" stroke="#f0d78c" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#core-arrow-amber)"/>
+  <rect x="1032" y="356" width="60" height="18" rx="9" fill="#070b14" stroke="#f0d78c" stroke-opacity="0.4" stroke-width="1"/>
+  <text x="1062" y="368" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600" fill="#f0d78c">cancel</text>
+
+  <rect x="886" y="382" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
+  <rect x="886" y="394" width="3.5" height="68" rx="1.75" fill="#f0d78c"/>
+  <text x="906" y="419" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">5s Cleanup</text>
+  <rect x="1076" y="404" width="60" height="20" rx="10" fill="#f0d78c" fill-opacity="0.14" stroke="#f0d78c" stroke-opacity="0.35" stroke-width="1"/>
+  <text x="1106" y="418" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#f0d78c">5s WAIT</text>
+  <text x="906" y="447" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Delete 1 SMS or move email to Trash</text>
+
+  <!-- Footer Legend -->
+  <circle cx="42" cy="528" r="4" fill="#93c5fd"/>
+  <text x="54" y="532" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11.5" fill="#cbd5e1">Sources</text>
+
+  <circle cx="136" cy="528" r="4" fill="#7dcea0"/>
+  <text x="148" y="532" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11.5" fill="#cbd5e1">Core &amp; Autofill</text>
+
+  <circle cx="268" cy="528" r="4" fill="#f0d78c"/>
+  <text x="280" y="532" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11.5" fill="#cbd5e1">Cancelable Cleanup</text>
+
+  <text x="1168" y="532" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748b">twofactorninja.com · dreamcrafted/two-factor-ninja</text>
+</svg>

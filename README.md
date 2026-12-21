@@ -1,8 +1,21 @@
 # Two Factor Ninja Core (`@two-factor-ninja/core`)
 
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-93c5fd?style=flat-square)](LICENSE)
+[![Architecture: Local-Only](https://img.shields.io/badge/Architecture-Local--Only_%C2%B7_Zero_Cloud-7dcea0?style=flat-square)](#architecture)
+[![TypeScript: Strict](https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square)](tsconfig.json)
+[![Website](https://img.shields.io/badge/Website-twofactorninja.com-111b30?style=flat-square)](https://twofactorninja.com)
+
 Auditable, local-only `AGPL-3.0-only` security core library for [Two Factor Ninja](https://twofactorninja.com).
 
 This repository contains the security-critical parsing, autofill, phishing-guard, delete-safety, Fastmail JMAP client, and Native Messaging protocol modules consumed by the packaged browser extensions and companion apps (which are distributed separately).
+
+## Architecture
+
+![Two Factor Ninja Security Core Architecture](docs/architecture.svg)
+
+- **Local-only processing:** Message parsing, OTP extraction, link validation, and DOM autofill run entirely on the user's device with zero cloud relay servers or telemetry.
+- **Phishing & fill safety:** Sender-brand vs. active-hostname verification (`domain-match.ts`) warns on lookalike login pages, while `fill-otp.ts` handles single/multi-box inputs, iframes, and open Shadow DOM safely.
+- **Safe cancelable cleanup:** A 5-second cancelable countdown (`delete-delay.ts`) gates single-bubble SMS deletion (`delete-sms.ts` rejects chat/conversation dialogs) and Trash-only Fastmail moves (`fastmail.ts` moves to `role: 'trash'` and never permanently destroys).
 
 ## Auditable Modules
 
