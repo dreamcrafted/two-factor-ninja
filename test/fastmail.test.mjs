@@ -718,3 +718,355 @@ test('mailFrom converts text/html parts inside textBody even when htmlBody is ab
   assert.doesNotMatch(hits[0].text, /<html|<style|#123456/i);
   assert.equal(extractCode(hits[0].text), '482913');
 });
+
+test('parseRetryAfterMs handles past dates, >1h clamp, and invalid values', () => {
+  const now = Date.parse('2026-11-04T12:00:00Z');
+  assert.equal(parseRetryAfterMs('Wed, 04 Nov 2026 11:59:00 GMT', now), 0);
+  assert.equal(parseRetryAfterMs('Wed, 04 Nov 2026 15:00:00 GMT', now), 3_600_000);
+  assert.equal(parseRetryAfterMs('9999', now), 3_600_000);
+  assert.equal(parseRetryAfterMs('0', now), 0);
+  assert.equal(parseRetryAfterMs('-5', now), null);
+  assert.equal(parseRetryAfterMs('', now), null);
+  assert.equal(parseRetryAfterMs('   ', now), null);
+  assert.equal(parseRetryAfterMs(null, now), null);
+  assert.equal(parseRetryAfterMs(undefined, now), null);
+  assert.equal(parseRetryAfterMs('not-a-date', now), null);
+  assert.equal(parseRetryAfterMs('12s', now), null);
+});
+
+test('failedResponse handles HTTP 503 rate-limit, URL-encoded token scrubbing, and response.text throw', async () => {
+  const session = {
+    apiUrl: 'https://api.fastmail.com/jmap/api/',
+    accountId: 'acc1',
+    inboxId: 'inbox1',
+    trashId: null,
+  };
+
+  await assert.rejects(
+    syncInbox(
+      'token-value',
+      session,
+      '2026-11-03T00:00:00.000Z',
+      async () =>
+        new Response('service unavailable', {
+          status: 503,
+          headers: { 'Retry-After': '15' },
+        }),
+    ),
+    (err) =>
+      err instanceof FastmailError &&
+      err.status === 503 &&
+      err.retryAfterMs === 15_000 &&
+      err.preserveSession === true,
+  );
+
+  // URL-encoded token substring is scrubbed from error messages
+  const rawToken = 'fmu1-abc+def/ghi=123';
+  const encodedToken = encodeURIComponent(rawToken);
+  await assert.rejects(
+    syncInbox(
+      rawToken,
+      session,
+      '2026-11-03T00:00:00.000Z',
+      async () =>
+        new Response(`rejected param=${encodedToken} please retry`, {
+          status: 400,
+        }),
+    ),
+    (err) =>
+      err instanceof FastmailError &&
+      !err.message.includes(encodedToken) &&
+      !err.message.includes(rawToken) &&
+      err.message.includes('param=token'),
+  );
+
+  // response.text() throwing falls back to the caller-provided fallback message
+  const brokenResponse = {
+    ok: false,
+    status: 502,
+    headers: new Headers(),
+    text: async () => {
+      throw new Error('stream aborted');
+    },
+  };
+  await assert.rejects(
+    syncInbox('token-value', null, '2026-11-03T00:00:00.000Z', async () => brokenResponse),
+    (err) =>
+      err instanceof FastmailError &&
+      err.status === 502 &&
+      err.message === 'session failed' &&
+      err.preserveSession === false,
+  );
+  await assert.rejects(
+    syncInbox('token-value', session, '2026-11-03T00:00:00.000Z', async () => brokenResponse),
+    (err) =>
+      err instanceof FastmailError &&
+      err.status === 502 &&
+      err.message === 'jmap failed' &&
+      err.preserveSession === false,
+  );
+});
+
+test('trashEmail and syncInbox cover missing mailboxes, notUpdated, and session-less trash', async () => {
+  const session = {
+    apiUrl: 'https://api.fastmail.com/jmap/api/',
+    accountId: 'acc1',
+    inboxId: null,
+    trashId: null,
+  };
+
+  // syncInbox throws 'no inbox' when Mailbox/query returns empty
+  await assert.rejects(
+    syncInbox('tok', session, '2026-11-03T00:00:00.000Z', async () =>
+      jsonResponse({
+        methodResponses: [['Mailbox/query', { ids: [] }, 'mb']],
+      }),
+    ),
+    (err) => err instanceof FastmailError && err.message === 'no inbox',
+  );
+
+  // trashEmail throws 'no trash' when Mailbox/query returns empty
+  await assert.rejects(
+    trashEmail('tok', session, 'm1', async () =>
+      jsonResponse({
+        methodResponses: [['Mailbox/query', { ids: [] }, 'trash']],
+      }),
+    ),
+    (err) => err instanceof FastmailError && err.message === 'no trash',
+  );
+
+  // trashEmail throws FastmailError when Email/set reports notUpdated
+  await assert.rejects(
+    trashEmail('tok', { ...session, trashId: 'trash1' }, 'm1', async () =>
+      jsonResponse({
+        methodResponses: [
+          ['Email/set', { notUpdated: { m1: { type: 'forbidden' } } }, 'del'],
+        ],
+      }),
+    ),
+    (err) => err instanceof FastmailError && err.message === 'forbidden',
+  );
+
+  // emailSetFailure handles missing detail.type and bounds long reasons to 80 chars
+  assert.equal(
+    emailSetFailure(
+      { methodResponses: [['Email/set', { notUpdated: { m1: {} } }, 'del']] },
+      'm1',
+    ),
+    'rejected',
+  );
+  assert.equal(
+    emailSetFailure(
+      {
+        methodResponses: [
+          ['Email/set', { notUpdated: { m1: { type: 'x'.repeat(120) } } }, 'del'],
+        ],
+      },
+      'm1',
+    ).length,
+    80,
+  );
+
+  // session-less trashEmail calls openSession first
+  const seenUrls = [];
+  const next = await trashEmail('tok', null, 'm1', async (url, init) => {
+    seenUrls.push(url);
+    if (url === 'https://api.fastmail.com/jmap/session') {
+      return jsonResponse(sessionBody);
+    }
+    const body = JSON.parse(init.body);
+    if (body.methodCalls[0][0] === 'Mailbox/query') {
+      return jsonResponse({
+        methodResponses: [['Mailbox/query', { ids: ['trash1'] }, 'trash']],
+      });
+    }
+    return jsonResponse({
+      methodResponses: [['Email/set', { updated: { m1: null } }, 'del']],
+    });
+  });
+  assert.equal(seenUrls[0], 'https://api.fastmail.com/jmap/session');
+  assert.equal(next.trashId, 'trash1');
+});
+
+test('parseSession rejects non-HTTPS, credentialed, and unparseable apiUrl', () => {
+  assert.throws(
+    () =>
+      parseSession({
+        apiUrl: 'http://api.fastmail.com/jmap/api/',
+        primaryAccounts: { [MAIL]: 'acc1' },
+      }),
+    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+  );
+  assert.throws(
+    () =>
+      parseSession({
+        apiUrl: 'https://user:pass@api.fastmail.com/jmap/api/',
+        primaryAccounts: { [MAIL]: 'acc1' },
+      }),
+    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+  );
+  assert.throws(
+    () =>
+      parseSession({
+        apiUrl: 'not-a-valid-url',
+        primaryAccounts: { [MAIL]: 'acc1' },
+      }),
+    (err) =>
+      err instanceof FastmailError &&
+      err.message === 'unexpected api url (unparseable)',
+  );
+  assert.throws(
+    () => parseSession(null),
+    (err) => err instanceof FastmailError && err.message === 'bad session',
+  );
+});
+
+test('readJson/failedResponse preserveSession behavior for 200 invalid JSON vs 401/500', async () => {
+  const session = {
+    apiUrl: 'https://api.fastmail.com/jmap/api/',
+    accountId: 'acc1',
+    inboxId: 'inbox1',
+    trashId: null,
+  };
+  await assert.rejects(
+    syncInbox(
+      'tok',
+      session,
+      '2026-11-03T00:00:00.000Z',
+      async () => new Response('{broken', { status: 200 }),
+    ),
+    (err) =>
+      err instanceof FastmailError &&
+      err.status === 200 &&
+      err.preserveSession === true,
+  );
+  await assert.rejects(
+    syncInbox(
+      'tok',
+      session,
+      '2026-11-03T00:00:00.000Z',
+      async () => new Response('{broken', { status: 500 }),
+    ),
+    (err) =>
+      err instanceof FastmailError &&
+      err.status === 500 &&
+      err.preserveSession === false,
+  );
+  await assert.rejects(
+    syncInbox(
+      'tok',
+      session,
+      '2026-11-03T00:00:00.000Z',
+      async () => new Response('{broken', { status: 401 }),
+    ),
+    (err) =>
+      err instanceof FastmailError &&
+      err.status === 401 &&
+      err.preserveSession === false,
+  );
+});
+
+test('isMailId rejects prototype keys, length >200, and control characters', () => {
+  assert.equal(isMailId('constructor'), false);
+  assert.equal(isMailId('prototype'), false);
+  assert.equal(isMailId('__proto__'), false);
+  assert.equal(isMailId('a'.repeat(200)), true);
+  assert.equal(isMailId('a'.repeat(201)), false);
+  assert.equal(isMailId('id\n1'), false);
+  assert.equal(isMailId('id\t1'), false);
+  assert.equal(isMailId('id\x001'), false);
+  assert.equal(isMailId('id\x7f1'), false);
+});
+
+test('htmlToText handles unclosed style/script, non-boundary <scriptx>, surrogate entities, and xhtml in textBody', () => {
+  const hits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-unclosed-script',
+              subject: 'Verify',
+              preview: '',
+              from: [{ name: 'Acme' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value: '<p>Your code is 123456</p><script>var secret = 999999',
+                },
+              },
+            },
+            {
+              id: 'm-unclosed-style',
+              subject: 'Verify',
+              preview: '',
+              from: [{ name: 'Acme' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value: '<p>Your code is 654321</p><style>body{color:#888888',
+                },
+              },
+            },
+            {
+              id: 'm-scriptx',
+              subject: 'Verify',
+              preview: '',
+              from: [{ name: 'Acme' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value: '<scriptx><p>Your verification code is 246810</p></scriptx>',
+                },
+              },
+            },
+            {
+              id: 'm-surrogate',
+              subject: 'Verify',
+              preview: '',
+              from: [{ name: 'Acme' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value: '<p>Code 135790 &#xD800; &#55296; &#x110000;</p>',
+                },
+              },
+            },
+            {
+              id: 'm-xhtml',
+              subject: 'Verify',
+              preview: '',
+              from: [{ name: 'Acme' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              textBody: [{ partId: 'x1', type: 'application/xhtml+xml' }],
+              bodyValues: {
+                x1: {
+                  value:
+                    '<html><style>p{color:#111111}</style><body><p>Your code is 975310</p></body></html>',
+                },
+              },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+  assert.equal(hits.length, 5);
+  assert.equal(extractCode(hits[0].text), '123456');
+  assert.doesNotMatch(hits[0].text, /999999/);
+  assert.equal(extractCode(hits[1].text), '654321');
+  assert.doesNotMatch(hits[1].text, /888888/);
+  assert.equal(extractCode(hits[2].text), '246810');
+  assert.match(hits[3].text, /&#xD800;/);
+  assert.match(hits[3].text, /&#55296;/);
+  assert.match(hits[3].text, /&#x110000;/);
+  assert.equal(extractCode(hits[3].text), '135790');
+  assert.doesNotMatch(hits[4].text, /<style|<html|#111111/i);
+  assert.equal(extractCode(hits[4].text), '975310');
+});

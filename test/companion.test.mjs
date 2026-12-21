@@ -253,3 +253,160 @@ test('P1 #26 & P3: companion validators reject control/BiDi chars, duplicate cap
     '{12345678-1234-1234-1234-123456789abc}',
   ]);
 });
+
+test('companion boundary lengths, capabilities cap, timestamps, BiDi chars, Windows paths, and extension ID checks', () => {
+  // sender (80 vs 81), preview (240 vs 241), messageId (128 vs 129)
+  const baseCode = {
+    type: 'companion-code',
+    code: '482913',
+    sender: 'a'.repeat(80),
+    preview: 'b'.repeat(240),
+    source: 'imessage',
+    messageId: 'c'.repeat(128),
+    receivedAt: 0,
+  };
+  assert.equal(isCompanionCodeEvent(baseCode), true);
+  assert.equal(isCompanionCodeEvent({ ...baseCode, sender: 'a'.repeat(81) }), false);
+  assert.equal(isCompanionCodeEvent({ ...baseCode, preview: 'b'.repeat(241) }), false);
+  assert.equal(isCompanionCodeEvent({ ...baseCode, messageId: 'c'.repeat(129) }), false);
+
+  // negative, NaN, and >year-2100 receivedAt rejected
+  assert.equal(isCompanionCodeEvent({ ...baseCode, receivedAt: -1 }), false);
+  assert.equal(isCompanionCodeEvent({ ...baseCode, receivedAt: Number.NaN }), false);
+  assert.equal(
+    isCompanionCodeEvent({ ...baseCode, receivedAt: 4_102_444_800_000 }),
+    true,
+  );
+  assert.equal(
+    isCompanionCodeEvent({ ...baseCode, receivedAt: 4_102_444_800_001 }),
+    false,
+  );
+
+  // BiDi control chars (LRM, RLM, isolates U+2066..U+2069) rejected
+  for (const ch of ['\u200E', '\u200F', '\u2066', '\u2067', '\u2068', '\u2069']) {
+    assert.equal(
+      isCompanionCodeEvent({ ...baseCode, sender: `Apple${ch}ID` }),
+      false,
+    );
+    assert.equal(
+      isCompanionMagicLinkEvent({
+        type: 'companion-magic-link',
+        url: 'https://auth.acme.test/login?token=abcdef123456',
+        sender: 'Acme',
+        preview: `Sign in${ch}now`,
+        source: 'apple-mail',
+      }),
+      false,
+    );
+  }
+
+  // version/platform (40 vs 41), lastError (200 vs 201), capabilities.length > 8
+  assert.equal(
+    isCompanionPongEvent({
+      type: 'companion-pong',
+      version: 'v'.repeat(40),
+      platform: 'p'.repeat(40),
+      capabilities: ['imessage', 'apple-mail'],
+    }),
+    true,
+  );
+  assert.equal(
+    isCompanionPongEvent({
+      type: 'companion-pong',
+      version: 'v'.repeat(41),
+      platform: 'macos',
+      capabilities: ['imessage'],
+    }),
+    false,
+  );
+  assert.equal(
+    isCompanionPongEvent({
+      type: 'companion-pong',
+      version: '1.0.0',
+      platform: 'p'.repeat(41),
+      capabilities: ['imessage'],
+    }),
+    false,
+  );
+  assert.equal(
+    isCompanionPongEvent({
+      type: 'companion-pong',
+      version: '1.0.0',
+      platform: 'macos',
+      capabilities: Array.from({ length: 9 }, () => 'imessage'),
+    }),
+    false,
+  );
+  assert.equal(
+    isCompanionStatusReply({
+      enabled: true,
+      state: 'disconnected',
+      version: '1.0.0',
+      capabilities: [],
+      lastError: 'e'.repeat(200),
+    }),
+    true,
+  );
+  assert.equal(
+    isCompanionStatusReply({
+      enabled: true,
+      state: 'disconnected',
+      version: '1.0.0',
+      capabilities: [],
+      lastError: 'e'.repeat(201),
+    }),
+    false,
+  );
+
+  // Windows absolute path accepted; relative drive path rejected
+  const winManifest = buildNativeHostManifest(
+    'chrome',
+    'C:\\Program Files\\Two Factor Ninja\\host.exe',
+    'abcdefghijklmnopqrstuvwxyzabcdef',
+  );
+  assert.equal(winManifest.path, 'C:\\Program Files\\Two Factor Ninja\\host.exe');
+  assert.throws(() =>
+    buildNativeHostManifest(
+      'chrome',
+      'C:relative\\host.exe',
+      'abcdefghijklmnopqrstuvwxyzabcdef',
+    ),
+  );
+
+  // Chrome uppercase / wrong-length IDs rejected
+  assert.throws(() =>
+    buildNativeHostManifest(
+      'chrome',
+      '/usr/local/bin/host',
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEF',
+    ),
+  );
+  assert.throws(() =>
+    buildNativeHostManifest(
+      'chrome',
+      '/usr/local/bin/host',
+      'abcdefghijklmnopqrstuvwxyzabcde',
+    ),
+  );
+  assert.throws(() =>
+    buildNativeHostManifest(
+      'chrome',
+      '/usr/local/bin/host',
+      'abcdefghijklmnopqrstuvwxyzabcdefg',
+    ),
+  );
+
+  // Firefox ID boundary length 128 accepted vs 129 rejected
+  const okFfId = `${'a'.repeat(118)}@localhost`;
+  assert.equal(okFfId.length, 128);
+  assert.deepEqual(
+    buildNativeHostManifest('firefox', '/usr/local/bin/host', okFfId)
+      .allowed_extensions,
+    [okFfId],
+  );
+  const tooLongFfId = `${'a'.repeat(119)}@localhost`;
+  assert.equal(tooLongFfId.length, 129);
+  assert.throws(() =>
+    buildNativeHostManifest('firefox', '/usr/local/bin/host', tooLongFfId),
+  );
+});

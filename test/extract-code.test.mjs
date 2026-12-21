@@ -180,3 +180,57 @@ test('P1 #3 & P2 #5: rejects colonFallback/promo/order/error/year/range false po
   assert.equal(extractCode('Your OTP is A7K2'), 'A7K2');
   assert.equal(extractCode('Your verification code is AB34 CD56'), 'AB34CD56');
 });
+
+test('exclusion branches: bare 2-digit ranges, currency/decimal prices, range units, years, and ALNUM_SPACE', () => {
+  // Bare 10-15 rejected without OTP keyword, accepted immediately after keyword/colon
+  assert.equal(extractCode('Delivery window 10-15'), null);
+  assert.equal(extractCode('Meeting: 10-15'), null);
+  assert.equal(extractCode('code: 10-15'), '1015');
+
+  // Currency suffixes and decimal prices
+  assert.equal(extractCode('Your balance code: 1234 USD'), null);
+  assert.equal(extractCode('Amount: 2500 EUR'), null);
+  assert.equal(extractCode('Discount code: 1000%'), null);
+  assert.equal(extractCode('Your total 1234.56 has been charged'), null);
+
+  // Range unit suffixes
+  assert.equal(extractCode('Your code expires in 10-15 minutes'), null);
+  assert.equal(extractCode('Code valid for 1000-2000 seconds'), null);
+
+  // Calendar years vs explicit PIN
+  assert.equal(extractCode('Your account verification renewed in 2026'), null);
+  assert.equal(extractCode('Your PIN is 2026'), '2026');
+
+  // ALNUM_SPACE must not glue plain words with digits
+  assert.equal(extractCode('CODE 1234'), '1234');
+  assert.equal(extractCode('USE 1234'), null);
+  assert.deepEqual(explainCode('Please use CODE 1234 now').candidates, ['1234']);
+  assert.deepEqual(explainCode('Please USE 1234 now').candidates, ['1234']);
+});
+
+test('closestCode tie-breaks, colonFallback guards, and isOtpCode bounds', () => {
+  // Equal-distance tie-break: numeric beats alnum
+  assert.equal(extractCode('XK7B2M code 482913'), '482913');
+  // Equal-distance tie-break: after beats before
+  assert.equal(extractCode('111111 code 222222'), '222222');
+  assert.equal(extractCode('AB12 code CD34'), 'CD34');
+
+  // colonFallback guards
+  const longText = `Acme: 445566 ${'x'.repeat(115)}`;
+  assert.ok(longText.length > 120);
+  assert.equal(extractCode(longText), null);
+  assert.equal(extractCode('Acme: 445566 and 778899'), null);
+  assert.equal(extractCode('Acme: hello. 445566'), null);
+  assert.equal(extractCode('Acme: $445566'), null);
+  assert.equal(extractCode('Acme: €445566'), null);
+  assert.equal(extractCode('At 10:30 use 445566'), null);
+
+  // isOtpCode edge cases
+  assert.equal(isOtpCode('123'), false);
+  assert.equal(isOtpCode('123456789'), false);
+  assert.equal(isOtpCode('ab34cd56'), false);
+  assert.equal(isOtpCode(123456), false);
+  assert.equal(isOtpCode(null), false);
+  assert.equal(isOtpCode(undefined), false);
+  assert.equal(isOtpCode({}), false);
+});

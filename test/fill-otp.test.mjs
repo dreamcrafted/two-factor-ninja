@@ -769,3 +769,532 @@ test('P0 #2, P1 #20, P2 #4 & P3: blocks normal forms, fixes HARD_REJECT/autocomp
     globalThis.ShadowRoot = prevShadowRoot;
   }
 });
+
+test('fillOtp DOM write safety, Enter/submit suppression, inert Shadow DOM, password OTP, textarea, and anchor edges', () => {
+  const prevElement = globalThis.Element;
+  const prevHtmlElement = globalThis.HTMLElement;
+  const prevInput = globalThis.HTMLInputElement;
+  const prevButton = globalThis.HTMLButtonElement;
+  const prevTextarea = globalThis.HTMLTextAreaElement;
+  const prevShadowRoot = globalThis.ShadowRoot;
+
+  class StubElement {
+    constructor(attrs = {}) {
+      this.id = attrs.id ?? '';
+      this._attrs = attrs;
+      this.parentNode = null;
+      this.parentElement = null;
+      this.children = [];
+      this.shadowRoot = null;
+      this.isConnected = true;
+      this.inert = Boolean(attrs.inert);
+      this.textContent = attrs.textContent ?? '';
+      this.ownerDocument = null;
+    }
+    getAttribute(name) {
+      return this._attrs[name] ?? null;
+    }
+    hasAttribute(name) {
+      return name in this._attrs || (name === 'inert' && this.inert);
+    }
+    getRootNode() {
+      let cur = this;
+      while (cur.parentNode) cur = cur.parentNode;
+      return cur;
+    }
+    append(...kids) {
+      for (const kid of kids) {
+        kid.parentNode = this;
+        kid.parentElement = this instanceof StubShadowRoot ? null : this;
+        this.children.push(kid);
+      }
+    }
+    querySelectorAll(selector) {
+      const out = [];
+      const walk = (node) => {
+        for (const child of node.children ?? []) {
+          const isButtonQuery = selector.includes('button');
+          if (
+            selector === '*' ||
+            (!isButtonQuery &&
+              selector.includes('input') &&
+              child instanceof StubHTMLInputElement) ||
+            (selector.includes('textarea') &&
+              child instanceof StubHTMLTextAreaElement) ||
+            (isButtonQuery &&
+              (child instanceof StubHTMLButtonElement ||
+                child.getAttribute('role') === 'button' ||
+                (child instanceof StubHTMLInputElement &&
+                  (child.type === 'submit' || child.type === 'button'))))
+          ) {
+            out.push(child);
+          }
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+  class StubShadowRoot extends StubElement {
+    constructor(host) {
+      super();
+      this.host = host;
+    }
+  }
+  class StubHTMLElement extends StubElement {
+    constructor(attrs = {}) {
+      super(attrs);
+      this._width = attrs.width ?? 140;
+      this._height = attrs.height ?? 32;
+      this._visibility = attrs.visibility ?? 'visible';
+      this.disabled = Boolean(attrs.disabled);
+      this.clickedCount = 0;
+    }
+    getClientRects() {
+      return [{ width: this._width, height: this._height }];
+    }
+    click() {
+      this.clickedCount += 1;
+    }
+  }
+  class StubHTMLButtonElement extends StubHTMLElement {
+    constructor(attrs = {}) {
+      super(attrs);
+      this.type = attrs.type ?? 'submit';
+      this.value = attrs.value ?? '';
+    }
+  }
+  class StubHTMLInputElement extends StubHTMLElement {
+    constructor(attrs = {}) {
+      super(attrs);
+      this.type = attrs.type ?? 'text';
+      this.inputMode = attrs.inputMode ?? '';
+      this.readOnly = false;
+      this.maxLength = attrs.maxLength ?? -1;
+      this.labels = attrs.labels ?? null;
+      this._value = attrs.value ?? '';
+      this._transform = attrs.transform ?? null;
+      this.form = attrs.form ?? null;
+      this.events = [];
+      this._handlers = {};
+    }
+    get value() {
+      return this._value;
+    }
+    set value(v) {
+      this._value = this._transform ? this._transform(v) : v;
+    }
+    on(type, fn) {
+      this._handlers[type] = fn;
+    }
+    dispatchEvent(event) {
+      this.events.push(event.type);
+      if (this._handlers[event.type]) this._handlers[event.type](event);
+      return !event.defaultPrevented;
+    }
+  }
+  class StubHTMLTextAreaElement extends StubHTMLElement {
+    constructor(attrs = {}) {
+      super(attrs);
+      this.readOnly = false;
+      this.maxLength = attrs.maxLength ?? -1;
+      this.labels = attrs.labels ?? null;
+      this._value = attrs.value ?? '';
+      this.form = null;
+      this.events = [];
+    }
+    get value() {
+      return this._value;
+    }
+    set value(v) {
+      this._value = v;
+    }
+    dispatchEvent(event) {
+      this.events.push(event.type);
+      return true;
+    }
+  }
+  class StubKeyboardEvent {
+    constructor(type) {
+      this.type = type;
+      this.defaultPrevented = false;
+    }
+  }
+
+  globalThis.Element = StubElement;
+  globalThis.HTMLElement = StubHTMLElement;
+  globalThis.HTMLInputElement = StubHTMLInputElement;
+  globalThis.HTMLButtonElement = StubHTMLButtonElement;
+  globalThis.HTMLTextAreaElement = StubHTMLTextAreaElement;
+  globalThis.ShadowRoot = StubShadowRoot;
+
+  const makeDoc = (root, active = null) => {
+    const doc = {
+      documentElement: root,
+      body: root,
+      activeElement: active,
+      defaultView: {
+        getComputedStyle: (el) => ({
+          display: 'block',
+          visibility: el?._visibility ?? 'visible',
+        }),
+        InputEvent: class {
+          constructor(type) {
+            this.type = type;
+          }
+        },
+        Event: class {
+          constructor(type) {
+            this.type = type;
+          }
+        },
+        KeyboardEvent: StubKeyboardEvent,
+      },
+      getElementById: () => null,
+      querySelectorAll: (sel) => root.querySelectorAll(sel),
+    };
+    const bindDoc = (node) => {
+      node.ownerDocument = doc;
+      if (node.shadowRoot) bindDoc(node.shadowRoot);
+      for (const child of node.children ?? []) bindDoc(child);
+    };
+    bindDoc(root);
+    return doc;
+  };
+
+  try {
+    // 1. writeWhole: pre-filled different value refuses overwrite
+    const rootPre = new StubElement();
+    const preInp = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      value: '111111',
+    });
+    rootPre.append(preInp);
+    assert.deepEqual(fillOtp(makeDoc(rootPre, preInp), '482913'), {
+      filled: false,
+      enter: false,
+      submitted: false,
+    });
+    assert.equal(preInp.value, '111111');
+    assert.deepEqual(preInp.events, []);
+
+    // 2. writeWhole: already-filled exact match returns filled without re-dispatch or submit
+    preInp.value = '482913';
+    assert.deepEqual(fillOtp(makeDoc(rootPre, preInp), '482913'), {
+      filled: true,
+      enter: false,
+      submitted: false,
+    });
+    assert.deepEqual(preInp.events, []);
+
+    // 3. writeWhole: maxLength < code.length refused
+    const rootShort = new StubElement();
+    const shortInp = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      maxLength: 4,
+    });
+    rootShort.append(shortInp);
+    assert.equal(fillOtp(makeDoc(rootShort, shortInp), '482913').filled, false);
+    assert.equal(shortInp.value, '');
+
+    // 4. writeWhole: mask-truncated write and fully rejected write never auto-submit
+    const rootTrunc = new StubElement();
+    const truncInp = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      transform: (v) => v.slice(0, 3),
+    });
+    rootTrunc.append(truncInp);
+    assert.deepEqual(fillOtp(makeDoc(rootTrunc, truncInp), '482913'), {
+      filled: true,
+      enter: false,
+      submitted: false,
+    });
+    const rootRej = new StubElement();
+    const rejInp = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      transform: () => '',
+    });
+    rootRej.append(rejInp);
+    assert.deepEqual(fillOtp(makeDoc(rootRej, rejInp), '482913'), {
+      filled: false,
+      enter: false,
+      submitted: false,
+    });
+
+    // 5. writeGroup: pre-filled different value refuses; already exact match skips events
+    const rootGrp = new StubElement();
+    const grpContainer = new StubElement();
+    const grpBoxes = Array.from({ length: 4 }, () =>
+      new StubHTMLInputElement({ maxLength: 1, inputMode: 'numeric', width: 44 }),
+    );
+    grpContainer.append(...grpBoxes);
+    rootGrp.append(grpContainer);
+    grpBoxes[0].value = '9';
+    assert.equal(fillOtp(makeDoc(rootGrp, grpBoxes[0]), '1234').filled, false);
+    assert.deepEqual(grpBoxes.map((b) => b.value), ['9', '', '', '']);
+    grpBoxes.forEach((b, i) => {
+      b.value = '1234'[i];
+      b.events = [];
+    });
+    assert.deepEqual(fillOtp(makeDoc(rootGrp, grpBoxes[0]), '1234'), {
+      filled: true,
+      enter: false,
+      submitted: false,
+    });
+    assert.deepEqual(grpBoxes.flatMap((b) => b.events), []);
+
+    // 6. writeGroup: mask-rejected digit box does not auto-submit
+    const rootGrpRej = new StubElement();
+    const grpRejContainer = new StubElement();
+    const grpRejBoxes = Array.from({ length: 4 }, (_, i) =>
+      new StubHTMLInputElement({
+        maxLength: 1,
+        inputMode: 'numeric',
+        width: 44,
+        transform: i === 2 ? () => '' : null,
+      }),
+    );
+    grpRejContainer.append(...grpRejBoxes);
+    rootGrpRej.append(grpRejContainer);
+    assert.deepEqual(fillOtp(makeDoc(rootGrpRej, grpRejBoxes[0]), '1234'), {
+      filled: true,
+      enter: false,
+      submitted: false,
+    });
+
+    // 7. pressEnter: keydown defaultPrevented skips keypress & suppresses requestSubmit
+    const makeForm = (onSubmit = () => {}) => {
+      const listeners = [];
+      return {
+        isConnected: true,
+        elements: [],
+        addEventListener(type, fn) {
+          if (type === 'submit') listeners.push(fn);
+        },
+        removeEventListener(type, fn) {
+          const idx = listeners.indexOf(fn);
+          if (idx !== -1) listeners.splice(idx, 1);
+        },
+        fireSubmit() {
+          for (const fn of [...listeners]) fn();
+        },
+        requestSubmit(submitter) {
+          onSubmit(submitter);
+          this.fireSubmit();
+        },
+      };
+    };
+
+    let reqCount = 0;
+    const fDown = makeForm(() => {
+      reqCount += 1;
+    });
+    const inpDown = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: fDown,
+    });
+    const btnDown = new StubHTMLButtonElement({ textContent: 'Verify' });
+    fDown.elements = [inpDown, btnDown];
+    inpDown.on('keydown', (e) => {
+      e.defaultPrevented = true;
+    });
+    const rootDown = new StubElement();
+    rootDown.append(inpDown, btnDown);
+    assert.deepEqual(fillOtp(makeDoc(rootDown, inpDown), '482913'), {
+      filled: true,
+      enter: true,
+      submitted: false,
+    });
+    assert.equal(inpDown.events.includes('keypress'), false);
+    assert.equal(reqCount, 0);
+
+    // 8. pressEnter: keypress defaultPrevented suppresses requestSubmit
+    const fPress = makeForm(() => {
+      reqCount += 1;
+    });
+    const inpPress = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: fPress,
+    });
+    const btnPress = new StubHTMLButtonElement({ textContent: 'Verify' });
+    fPress.elements = [inpPress, btnPress];
+    inpPress.on('keypress', (e) => {
+      e.defaultPrevented = true;
+    });
+    const rootPress = new StubElement();
+    rootPress.append(inpPress, btnPress);
+    assert.deepEqual(fillOtp(makeDoc(rootPress, inpPress), '482913'), {
+      filled: true,
+      enter: true,
+      submitted: false,
+    });
+    assert.equal(reqCount, 0);
+
+    // 9. pressEnter: form submit event fired during Enter suppresses requestSubmit
+    const fEnterSub = makeForm(() => {
+      reqCount += 1;
+    });
+    const inpEnterSub = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: fEnterSub,
+    });
+    const btnEnterSub = new StubHTMLButtonElement({ textContent: 'Verify' });
+    fEnterSub.elements = [inpEnterSub, btnEnterSub];
+    inpEnterSub.on('keydown', () => {
+      fEnterSub.fireSubmit();
+    });
+    const rootEnterSub = new StubElement();
+    rootEnterSub.append(inpEnterSub, btnEnterSub);
+    assert.deepEqual(fillOtp(makeDoc(rootEnterSub, inpEnterSub), '482913'), {
+      filled: true,
+      enter: true,
+      submitted: false,
+    });
+    assert.equal(reqCount, 0);
+
+    // 10. advance: requestSubmit() throwing returns submitted: false without crashing
+    const fThrow = makeForm();
+    fThrow.requestSubmit = () => {
+      throw new Error('not connected');
+    };
+    const inpThrow = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: fThrow,
+    });
+    const btnThrow = new StubHTMLButtonElement({ textContent: 'Verify' });
+    fThrow.elements = [inpThrow, btnThrow];
+    const rootThrow = new StubElement();
+    rootThrow.append(inpThrow, btnThrow);
+    assert.deepEqual(fillOtp(makeDoc(rootThrow, inpThrow), '482913'), {
+      filled: true,
+      enter: true,
+      submitted: false,
+    });
+
+    // 11. advance: 1 disabled + 1 enabled visible submitter treated as ambiguous
+    let ambigReq = false;
+    const fAmbig = makeForm(() => {
+      ambigReq = true;
+    });
+    const inpAmbig = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: fAmbig,
+    });
+    const btnDisabled = new StubHTMLButtonElement({
+      textContent: 'Verify',
+      disabled: true,
+    });
+    const btnEnabled = new StubHTMLButtonElement({ textContent: 'Submit' });
+    fAmbig.elements = [inpAmbig, btnDisabled, btnEnabled];
+    const rootAmbig = new StubElement();
+    rootAmbig.append(inpAmbig, btnDisabled, btnEnabled);
+    assert.equal(fillOtp(makeDoc(rootAmbig, inpAmbig), '482913').submitted, false);
+    assert.equal(ambigReq, false);
+
+    // 12. findSingleContainerCta refuses 2 positive CTAs and refuses ambiguous extra button
+    for (const buttons of [
+      [
+        new StubHTMLButtonElement({ type: 'button', textContent: 'Verify' }),
+        new StubHTMLButtonElement({ type: 'button', textContent: 'Continue' }),
+      ],
+      [
+        new StubHTMLButtonElement({ type: 'button', textContent: 'Verify' }),
+        new StubHTMLButtonElement({ type: 'button', textContent: 'OK' }),
+      ],
+    ]) {
+      const rootCta = new StubElement();
+      const card = new StubElement();
+      const inp = new StubHTMLInputElement({ autocomplete: 'one-time-code' });
+      card.append(inp, ...buttons);
+      rootCta.append(card);
+      assert.equal(fillOtp(makeDoc(rootCta, inp), '482913').submitted, false);
+      assert.deepEqual(buttons.map((b) => b.clickedCount), [0, 0]);
+    }
+
+    // 13. isInert across Shadow DOM host & visibility: collapse
+    const rootInert = new StubElement();
+    const inertHost = new StubElement({ inert: true });
+    const inertSr = new StubShadowRoot(inertHost);
+    inertHost.shadowRoot = inertSr;
+    const inertInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+    });
+    inertSr.append(inertInput);
+    rootInert.append(inertHost);
+    assert.equal(hasOtpField(makeDoc(rootInert)), false);
+
+    const rootCollapse = new StubElement();
+    const collapseInp = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      visibility: 'collapse',
+    });
+    rootCollapse.append(collapseInp);
+    assert.equal(hasOtpField(makeDoc(rootCollapse)), false);
+
+    // 14. isAllowedPasswordOtp rejects "password reset code"
+    const rootPwReset = new StubElement();
+    const pwResetInp = new StubHTMLInputElement({
+      type: 'password',
+      inputMode: 'numeric',
+      maxLength: 6,
+      labels: [{ textContent: 'Password reset code' }],
+    });
+    rootPwReset.append(pwResetInp);
+    assert.equal(hasOtpField(makeDoc(rootPwReset, pwResetInp)), false);
+
+    // 15. emptyWhole.length > 1 single STRONG_OTP_HINT tie-break
+    const rootTie = new StubElement();
+    const weakField = new StubHTMLInputElement({ type: 'tel', maxLength: 6 });
+    const strongField = new StubHTMLInputElement({
+      type: 'text',
+      labels: [{ textContent: 'Enter your verification code' }],
+    });
+    rootTie.append(weakField, strongField);
+    assert.equal(
+      fillOtp(makeDoc(rootTie), '482913', { autoSubmit: false }).filled,
+      true,
+    );
+    assert.equal(strongField.value, '482913');
+    assert.equal(weakField.value, '');
+
+    // 16. HTMLTextAreaElement OTP field
+    const rootTa = new StubElement();
+    const ta = new StubHTMLTextAreaElement({
+      autocomplete: 'one-time-code',
+    });
+    rootTa.append(ta);
+    const docTa = makeDoc(rootTa, ta);
+    assert.equal(hasOtpField(docTa), true);
+    assert.deepEqual(findOtpAnchorElements(docTa), [ta]);
+    assert.equal(fillOtp(docTa, '482913', { autoSubmit: false }).filled, true);
+    assert.equal(ta.value, '482913');
+
+    // 17. findOtpAnchorElements: partial group stays anchored; focused filled single returns []
+    const rootPartial = new StubElement();
+    const partialContainer = new StubElement();
+    const pBoxes = Array.from({ length: 4 }, () =>
+      new StubHTMLInputElement({ maxLength: 1, inputMode: 'numeric', width: 44 }),
+    );
+    pBoxes[0].value = '1';
+    pBoxes[1].value = '2';
+    partialContainer.append(...pBoxes);
+    rootPartial.append(partialContainer);
+    assert.equal(findOtpAnchorElements(makeDoc(rootPartial, pBoxes[2])).length, 4);
+
+    const rootFilledActive = new StubElement();
+    const filledActive = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      value: '482913',
+    });
+    rootFilledActive.append(filledActive);
+    assert.deepEqual(findOtpAnchorElements(makeDoc(rootFilledActive, filledActive)), []);
+  } finally {
+    globalThis.Element = prevElement;
+    globalThis.HTMLElement = prevHtmlElement;
+    globalThis.HTMLInputElement = prevInput;
+    globalThis.HTMLButtonElement = prevButton;
+    globalThis.HTMLTextAreaElement = prevTextarea;
+    globalThis.ShadowRoot = prevShadowRoot;
+  }
+});

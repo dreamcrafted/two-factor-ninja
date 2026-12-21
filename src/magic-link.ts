@@ -703,6 +703,7 @@ function isBlockingInput(element: HTMLElement): boolean {
   ) {
     return true;
   }
+  if (tag !== '' && tag !== 'INPUT') return false;
   const typeProp = (element as { type?: unknown }).type;
   const rawType = (
     typeof typeProp === 'string'

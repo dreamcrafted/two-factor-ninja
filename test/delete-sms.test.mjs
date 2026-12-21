@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
@@ -121,4 +122,39 @@ test('P1 #13 & P2 #7: confirmsSingleMessageDelete blocks 10-19/100+/message(s)/h
   assert.equal(confirmsSingleMessageDelete('이 메시지를 삭제할까요?', '삭제'), true);
   assert.equal(confirmsSingleMessageDelete('Удалить это сообщение?', 'Удалить'), true);
   assert.equal(confirmsSingleMessageDelete('Удалить все сообщения?', 'Удалить'), false);
+});
+
+test('confirmsSingleMessageDelete rejects empty and non-Latin global dialogs; textHasCode vs pickCodeBubble; DELETE_DELAY_MS', () => {
+  // Empty / whitespace-only dialogs rejected
+  assert.equal(confirmsSingleMessageDelete('', 'Delete'), false);
+  assert.equal(confirmsSingleMessageDelete('   ', 'Delete'), false);
+
+  // Non-Latin global reject terms
+  assert.equal(confirmsSingleMessageDelete('删除此对话？', '删除'), false);
+  assert.equal(confirmsSingleMessageDelete('この会話を削除しますか？', '削除'), false);
+  assert.equal(confirmsSingleMessageDelete('이 대화를 삭제할까요?', '삭제'), false);
+  assert.equal(confirmsSingleMessageDelete('Удалить историю сообщений?', 'Удалить'), false);
+
+  // Secondary candidate matches textHasCode but NOT pickCodeBubble
+  const twoNumberBubble = 'Your code is 123456. Also 998877.';
+  assert.equal(textHasCode(twoNumberBubble, '998877'), true);
+  assert.equal(
+    pickCodeBubble([{ outgoing: false, text: twoNumberBubble }], '998877'),
+    null,
+  );
+  assert.equal(
+    pickCodeBubble([{ outgoing: false, text: twoNumberBubble }], '123456'),
+    0,
+  );
+
+  // DELETE_DELAY_MS constant check (without requiring dist-test bundling for delete-delay.ts)
+  const delaySource = readFileSync(
+    new URL('../src/delete-delay.ts', import.meta.url),
+    'utf8',
+  );
+  const match = /export\s+const\s+DELETE_DELAY_MS\s*=\s*([\d_]+)\s*;/.exec(
+    delaySource,
+  );
+  assert.ok(match && match[1]);
+  assert.equal(Number(match[1].replaceAll('_', '')), 10_000);
 });

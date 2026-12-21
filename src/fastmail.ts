@@ -61,6 +61,7 @@ export function parseRetryAfterMs(
   if (!header) return null;
   const trimmed = header.trim();
   if (trimmed.length === 0) return null;
+  if (/^-\d/.test(trimmed)) return null;
   if (/^\d+$/.test(trimmed)) {
     const seconds = Number(trimmed);
     if (!Number.isFinite(seconds) || seconds < 0) return null;

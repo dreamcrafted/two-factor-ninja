@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { matchSenderToHost } from '../dist-test/domain-match.mjs';
+import {
+  isIpLiteral,
+  isLocalOrIpHost,
+  matchSenderToHost,
+} from '../dist-test/domain-match.mjs';
 
 test('matchSenderToHost matches expected brand domains and aliases', () => {
   assert.deepEqual(
@@ -299,4 +303,118 @@ test('P1 #4 & P2 #6: Microsoft Entra, bidirectional aliases, SSO IdP subdomains,
     matchSenderToHost('noreply@app.com', 'Code 123456', 'evil.com'),
     { status: 'neutral', brand: null },
   );
+});
+
+test('isIpLiteral, isLocalOrIpHost, IPv6/IPv4 boundaries, trailing-dot/case, .test, multi-email spoof, SSO IdPs, and wallet exclusions', () => {
+  // Direct isIpLiteral & isLocalOrIpHost checks
+  assert.equal(isIpLiteral('127.0.0.1'), true);
+  assert.equal(isIpLiteral('45.33.32.156'), true);
+  assert.equal(isIpLiteral('[::1]'), true);
+  assert.equal(isIpLiteral('[::ffff:127.0.0.1]'), true);
+  assert.equal(isIpLiteral('[::ffff:45.33.32.156]'), true);
+  assert.equal(isIpLiteral('[fe80::1%eth0]'), true);
+  assert.equal(isIpLiteral('1::2::3'), false);
+  assert.equal(isIpLiteral('::ffff:999.0.0.1'), false);
+  assert.equal(isIpLiteral('example.com'), false);
+
+  assert.equal(isLocalOrIpHost('LOCALHOST.'), true);
+  assert.equal(isLocalOrIpHost('172.16.0.1'), true);
+  assert.equal(isLocalOrIpHost('172.31.255.254'), true);
+  assert.equal(isLocalOrIpHost('172.15.255.255'), false);
+  assert.equal(isLocalOrIpHost('172.32.0.1'), false);
+  assert.equal(isLocalOrIpHost('[::ffff:127.0.0.1]'), true);
+  assert.equal(isLocalOrIpHost('[::ffff:45.33.32.156]'), false);
+  assert.equal(isLocalOrIpHost('[fe80::1%eth0]'), true);
+  assert.equal(isLocalOrIpHost('1::2::3'), false);
+
+  // IPv4-mapped IPv6, zone ID, malformed IPv6, and 172.15/172.32 boundaries in matchSenderToHost
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', '[::ffff:127.0.0.1]'),
+    { status: 'neutral', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', '[::ffff:45.33.32.156]'),
+    { status: 'mismatch', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', '[fe80::1%eth0]'),
+    { status: 'neutral', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', '1::2::3'),
+    { status: 'mismatch', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', '172.15.0.1'),
+    { status: 'mismatch', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', '172.32.0.1'),
+    { status: 'mismatch', brand: 'github' },
+  );
+
+  // Trailing-dot and uppercase pageHost
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', 'GITHUB.COM.'),
+    { status: 'match', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Your GitHub code is 123456', 'LOCALHOST.'),
+    { status: 'neutral', brand: 'github' },
+  );
+
+  // .test branch rejects when sender has non-.test exactDomain
+  assert.deepEqual(
+    matchSenderToHost('noreply@github.com', 'Code 123456', 'login.github.test'),
+    { status: 'mismatch', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('noreply@github.test', 'Code 123456', 'login.github.test'),
+    { status: 'match', brand: 'github' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('GitHub', 'Code 123456', 'login.github.test'),
+    { status: 'match', brand: 'github' },
+  );
+
+  // Bare multi-email spoofing: last email wins
+  assert.deepEqual(
+    matchSenderToHost('support@evil.com noreply@bank.co.uk', 'Code 123456', 'evil.com'),
+    { status: 'mismatch', brand: 'bank' },
+  );
+  assert.deepEqual(
+    matchSenderToHost('support@evil.com noreply@bank.co.uk', 'Code 123456', 'bank.co.uk'),
+    { status: 'match', brand: 'bank' },
+  );
+
+  // SSO IdP suffixes and invalid Auth0 region
+  for (const ssoHost of [
+    'acme.oktapreview.com',
+    'acme.okta-emea.com',
+    'acme.onelogin.com',
+    'acme.b2clogin.com',
+  ]) {
+    assert.deepEqual(
+      matchSenderToHost('noreply@acme.com', 'Code 123456', ssoHost),
+      { status: 'match', brand: 'acme' },
+      `${ssoHost} should match acme`,
+    );
+  }
+  assert.deepEqual(
+    matchSenderToHost('noreply@acme.com', 'Code 123456', 'acme.cn.auth0.com'),
+    { status: 'mismatch', brand: 'acme' },
+  );
+
+  // Google Wallet / Samsung Pay / Amazon Pay preview exclusions
+  for (const preview of [
+    'Add your card to Google Wallet. Code 482913',
+    'Your Samsung Pay verification code is 482913',
+    'Paid with Amazon Pay. Your code is 482913',
+  ]) {
+    assert.deepEqual(
+      matchSenderToHost('Acme Bank', preview, 'acmebank.com'),
+      { status: 'neutral', brand: null },
+      `Excluded payment phrase should stay neutral: ${preview}`,
+    );
+  }
 });
