@@ -95,6 +95,19 @@ const AUTH_TEXT =
 const MESSAGE_AUTH_INTENT_RE =
   /\b(?:sign\s*[- ]?in|log\s*[- ]?in|login|magic\s+link|one[-\s]?time\s+(?:link|sign[-\s]?in|log[-\s]?in|login|access)|one[-\s]?click|passwordless|verify\s+(?:your\s+)?(?:email|account|identity|sign[-\s]?in|log[-\s]?in)|confirm\s+(?:your\s+)?(?:email|account|sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace|access\s+your\s+account)\b/i;
 
+const STRONG_MAGIC_LINK_INTENT_RE =
+  /\b(?:magic\s+link|one[-\s]?time\s+(?:link|sign[-\s]?in|log[-\s]?in|login|access)|one[-\s]?click\s+(?:sign[-\s]?in|log[-\s]?in|login)|passwordless|verify\s+(?:your\s+)?(?:email|account|identity|sign[-\s]?in|log[-\s]?in)|confirm\s+(?:your\s+)?(?:email|account|sign[-\s]?in|log[-\s]?in)|click\s+(?:the\s+)?(?:button|link)(?:\s+below)?\s+to\s+(?:sign\s*in|log\s*in|verify)|sign\s*in\s+(?:with|using)\s+this\s+(?:link|button)|enter\s+workspace|complete\s+(?:your\s+)?(?:sign[-\s]?in|log[-\s]?in))\b/i;
+
+const NEGATIVE_TRANSACTIONAL_INTENT_RE =
+  /\b(?:secure\s+message|account\s+inquiry|replied\s+to\s+your\s+(?:comment|post|thread)|workflow\s+run|run\s+failed|statement(?:\s+is)?\s+ready|monthly\s+(?:statement|bill|billing)|invoice\b|order\s+confirmation|has\s+shipped|shipping\s+update|delivery\s+update|track\s+your\s+(?:order|package|shipment)|weekly\s+digest|daily\s+digest|newsletter|you\s+have\s+a\s+new\s+(?:message|reply|comment|notification))\b/i;
+
+function hasMessageAuthIntent(context: string): boolean {
+  if (context.length === 0) return true;
+  if (STRONG_MAGIC_LINK_INTENT_RE.test(context)) return true;
+  if (NEGATIVE_TRANSACTIONAL_INTENT_RE.test(context)) return false;
+  return MESSAGE_AUTH_INTENT_RE.test(context);
+}
+
 const BARE_URL_RE = /https:\/\/[^\s<>"')\]}]+/gi;
 
 // Require explicit auth-specific confirmation text (no bare "Continue").
@@ -289,6 +302,32 @@ const STATIC_DOC_EXT_RE = /\.(?:html?|aspx?|php|jsp|cfm)$/i;
 const ENCODED_URL_CHARS_RE = /%(?:2f|3f|3d)/i;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TRIVIAL_REPEAT_RE = /^(.{1,3})\1{3,}$/;
+const UNIFORM_ALPHA_TOKEN_RE = /^(?:[a-z]{18,}|[A-Z]{18,})$/;
+const VOWEL_RE = /[aeiou]/gi;
+
+/** Computes Shannon entropy (bits per character) of a string. */
+export function shannonEntropy(value: string): number {
+  if (value.length === 0) return 0;
+  const counts = new Map<string, number>();
+  let total = 0;
+  for (const ch of value) {
+    total += 1;
+    counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  }
+  let entropy = 0;
+  for (const count of counts.values()) {
+    const p = count / total;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}
+
+function vowelRatio(value: string): number {
+  if (value.length === 0) return 0;
+  const matches = value.match(VOWEL_RE);
+  return (matches ? matches.length : 0) / value.length;
+}
 
 function countCaseTransitions(value: string): number {
   let transitions = 0;
@@ -316,6 +355,9 @@ function looksLikeOpaqueToken(raw: string, minLen: number): boolean {
   if (STATIC_DOC_EXT_RE.test(value) && !ENCODED_URL_CHARS_RE.test(value)) {
     return false;
   }
+  if (TRIVIAL_REPEAT_RE.test(value)) return false;
+  const entropy = shannonEntropy(value);
+  if (entropy < 1.8) return false;
   if (value.length >= 12 && ENCODED_URL_CHARS_RE.test(value)) return true;
   if (UUID_RE.test(value)) return true;
   const minSinglePart = Math.min(minLen, 8);
@@ -328,15 +370,22 @@ function looksLikeOpaqueToken(raw: string, minLen: number): boolean {
     }
   }
   if (mixedMultiParts >= 2) return true;
-  if (/^\d{16,}$/.test(value)) return true;
+  if (/^\d{16,}$/.test(value)) return entropy >= 2.2;
   if (
     value.length >= 16 &&
     !PASCAL_OR_CAMEL_WORD_RE.test(value) &&
     countCaseTransitions(value) >= 4
   ) {
+    return entropy >= 2.6;
+  }
+  if (value.length >= 12 && /(?:~~|==)$/.test(value)) return entropy >= 2.2;
+  if (
+    UNIFORM_ALPHA_TOKEN_RE.test(value) &&
+    entropy >= 3.5 &&
+    vowelRatio(value) < 0.22
+  ) {
     return true;
   }
-  if (value.length >= 12 && /(?:~~|==)$/.test(value)) return true;
   return false;
 }
 
@@ -454,8 +503,12 @@ function scoreAuthCandidate(
     }
   }
   const hasAnchorText = AUTH_TEXT.test(anchorText);
+  const hasAroundIntent =
+    AUTH_TEXT.test(aroundText) &&
+    (STRONG_MAGIC_LINK_INTENT_RE.test(aroundText) ||
+      !NEGATIVE_TRANSACTIONAL_INTENT_RE.test(aroundText));
   if (hasAuthUrl && hasAnchorText) return 4;
-  if (hasAuthUrl && (allowUrlOnly || AUTH_TEXT.test(aroundText))) return 3;
+  if (hasAuthUrl && (allowUrlOnly || hasAroundIntent)) return 3;
   if (hasAnchorText && hasOpaqueUrlPayload(parsed)) return 2;
   if (AUTH_TEXT.test(aroundText)) return 1;
   return 0;
@@ -610,8 +663,7 @@ export function extractMagicLink(text: string, html = ''): string | null {
         )
       : '';
   const messageContext = `${text}\n${visibleHtml}`.trim();
-  const hasMessageIntent =
-    messageContext.length === 0 || MESSAGE_AUTH_INTENT_RE.test(messageContext);
+  const hasMessageIntent = hasMessageAuthIntent(messageContext);
 
   if (html.length > 0) {
     for (const anchor of scanHtmlAnchors(html)) {
@@ -655,9 +707,7 @@ export function extractMagicLinkFromAnchors(
   let bestHref: string | null = null;
   let bestScore = 0;
   const trimmedFallback = fallbackText.trim();
-  const hasMessageIntent =
-    trimmedFallback.length === 0 ||
-    MESSAGE_AUTH_INTENT_RE.test(trimmedFallback);
+  const hasMessageIntent = hasMessageAuthIntent(trimmedFallback);
   for (const anchor of anchors) {
     const trimmed = anchor.href.trim();
     const href = options.fromDom ? trimmed : decodeBasicEntities(trimmed);

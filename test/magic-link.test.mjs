@@ -11,6 +11,7 @@ import {
   isMagicLinkWaitText,
   isSafeMagicLink,
   magicLinkHost,
+  shannonEntropy,
   submitMagicLinkPage,
 } from '../dist-test/magic-link.mjs';
 
@@ -1309,4 +1310,141 @@ test('extractMagicLink and extractCode reject Chase secure message notification 
       `expected static portal link to be rejected: ${url}`,
     );
   }
+});
+
+test('shannonEntropy scores diversity and rejects repetitive/slug tokens while preserving real tokens', () => {
+  assert.equal(shannonEntropy(''), 0);
+  assert.equal(shannonEntropy('aaaaaa'), 0);
+  assert.equal(shannonEntropy('ababab'), 1);
+  assert.ok(Math.abs(shannonEntropy('0123456789abcdef') - 4) < 1e-9);
+  assert.ok(shannonEntropy('x9K2mP7qR4tV8wZ1') > 3.5);
+
+  // Repetitive / low-entropy payloads rejected even on click-tracker / auth paths
+  const lowEntropyUrls = [
+    'https://tracker.acme.example/c/aaaaaaaaaaaa',
+    'https://tracker.acme.example/c/abababababab',
+    'https://tracker.acme.example/c/0000000000000000',
+    'https://tracker.acme.example/c/1111222233334444',
+    'https://tracker.acme.example/c/aaaaaaaaaaaa==',
+    'https://tracker.acme.example/c/abababababab~~',
+    'https://tracker.acme.example/c/abcabcabcabc',
+    'https://acme.example/login-secure-message',
+    'https://acme.example/customer-service',
+    'https://acme.example/privacy-security',
+    'https://acme.example/account-settings',
+    'https://acme.example/weekly-newsletter-digest',
+    'https://acme.example/nav?navKey=requestDashboard',
+    'https://acme.example/nav?navKey=viewAccountSummary',
+  ];
+  for (const url of lowEntropyUrls) {
+    assert.equal(
+      extractMagicLink('', `<a href="${url}">Sign in</a>`),
+      null,
+      `expected low-entropy or slug URL to be rejected: ${url}`,
+    );
+  }
+
+  // Random consonant-heavy uniform-case token accepted; English word rejected
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://auth.acme.example/c/qzvxwkmptlrbnhfjcgyw">Sign in</a>',
+    ),
+    'https://auth.acme.example/c/qzvxwkmptlrbnhfjcgyw',
+  );
+  assert.equal(
+    extractMagicLink(
+      '',
+      '<a href="https://auth.acme.example/c/accountnotificationsettings">Sign in</a>',
+    ),
+    null,
+  );
+
+  // Critical compatibility cases still pass
+  assert.equal(
+    extractMagicLink(
+      'Click the link below to sign in to Acme.',
+      '<p><a href="https://auth.acme.test/magic-confirm?token=promagicclose">Sign in to Acme</a></p>',
+    ),
+    'https://auth.acme.test/magic-confirm?token=promagicclose',
+  );
+  assert.equal(
+    extractMagicLinkFromAnchors([
+      {
+        href: 'https://auth.acme.example/callback?code=magic-987654',
+        text: 'Continue to Acme',
+      },
+    ]),
+    'https://auth.acme.example/callback?code=magic-987654',
+  );
+});
+
+test('negative transactional intent suppresses weak sign-in cues unless strong magic-link intent is present', () => {
+  // Bank secure message with an opaque session parameter AND misleading aroundText
+  assert.equal(
+    extractMagicLink(
+      'RE: Account inquiry',
+      '<p>Sign in to read your new secure message. <a href="https://secure.bank.example/web/auth/nav?navKey=requestDashboard&amp;session=X9k2Lp7Qv4Rm8Wz1">View message</a></p>',
+    ),
+    null,
+  );
+
+  // Order confirmation / shipping alert with auth-shaped URL and generic anchor text
+  assert.equal(
+    extractMagicLink(
+      'Order confirmation — your order has shipped',
+      '<p>Sign in to track your package. <a href="https://shop.example/auth/sso?token=8f9e7d6c5b4a3210">Open</a></p>',
+    ),
+    null,
+  );
+
+  // Routine reply / digest / statement notifications
+  for (const [subject, body] of [
+    [
+      'u/alice replied to your comment',
+      '<p>u/alice replied to your comment. Sign in to view details. <a href="https://app.example/auth/session?token=aB3dE5gH7jK9mN1p">Open</a></p>',
+    ],
+    [
+      'Your monthly statement is ready',
+      '<p>Your monthly statement is ready. Sign in to view details. <a href="https://app.example/auth/session?token=aB3dE5gH7jK9mN1p">Open</a></p>',
+    ],
+    [
+      'Your daily digest — sign in to read more',
+      '<p>Your daily digest — sign in to read more. <a href="https://app.example/auth/session?token=aB3dE5gH7jK9mN1p">Open</a></p>',
+    ],
+    [
+      'You have a new message — sign in now',
+      '<p>You have a new message — sign in now. <a href="https://app.example/auth/session?token=aB3dE5gH7jK9mN1p">Open</a></p>',
+    ],
+    [
+      'Run failed: ci workflow run',
+      '<p>Run failed: ci workflow run. <a href="https://app.example/auth/session?token=aB3dE5gH7jK9mN1p">Open</a></p>',
+    ],
+  ]) {
+    assert.equal(
+      extractMagicLink(subject, body),
+      null,
+      `expected negative intent to suppress: ${subject}`,
+    );
+  }
+
+  // Subject-only negative intent with distant weak sign-in copy outside around window
+  assert.equal(
+    extractMagicLink(
+      'u/alice replied to your comment',
+      `<p>Sign in to view your account.</p><p>${'Discussion preview text. '.repeat(8)}</p><a href="https://app.example/auth/session?token=aB3dE5gH7jK9mN1p">Open</a>`,
+    ),
+    null,
+  );
+
+  // Strong magic-link intent overrides incidental footer words like "newsletter" or "invoice"
+  assert.equal(
+    extractMagicLink(
+      'Your magic link to sign in',
+      '<p>Click the link below to sign in to Acme.</p>' +
+        '<a href="https://auth.acme.example/magic?token=sTr0ngT0k3n9876">Open Acme</a>' +
+        '<p>Manage your newsletter and invoice preferences later.</p>',
+    ),
+    'https://auth.acme.example/magic?token=sTr0ngT0k3n9876',
+  );
 });

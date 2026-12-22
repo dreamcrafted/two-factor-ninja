@@ -263,6 +263,9 @@ test('syncInbox loads the session, inbox, and message', async () => {
     assert.equal(get.fetchHTMLBodyValues, true);
     assert.equal(get.fetchTextBodyValues, true);
     assert.ok(get.properties.includes('htmlBody'));
+    assert.ok(get.properties.includes('header:List-Unsubscribe'));
+    assert.ok(get.properties.includes('header:List-Unsubscribe-Post'));
+    assert.ok(get.properties.includes('header:Precedence'));
     return jsonResponse({
       methodResponses: [
         ['Email/query', { ids: ['m1'] }, 'q'],
@@ -1069,4 +1072,143 @@ test('htmlToText handles unclosed style/script, non-boundary <scriptx>, surrogat
   assert.equal(extractCode(hits[3].text), '135790');
   assert.doesNotMatch(hits[4].text, /<style|<html|#111111/i);
   assert.equal(extractCode(hits[4].text), '975310');
+});
+
+test('mailFrom flags bulk/list headers and suppresses magicLink while leaving transactional emails untouched', () => {
+  const hits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-list-unsub',
+              subject: 'Sign in to Acme Digest',
+              preview: 'Weekly roundup',
+              from: [{ name: 'Acme Digest', email: 'digest@acme.example' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              'header:List-Unsubscribe': '<mailto:unsub@acme.example>',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p><a href="https://auth.acme.example/magic?token=REALTOKEN12345">Sign in</a></p>',
+                },
+              },
+            },
+            {
+              id: 'm-list-unsub-post',
+              subject: 'One-click unsubscribe list',
+              preview: 'Community thread',
+              from: [{ name: 'Forum', email: 'noreply@forum.example' }],
+              receivedAt: '2026-12-20T04:30:03Z',
+              'header:List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p><a href="https://auth.forum.example/magic?token=FORUMTOKEN1234">Sign in</a></p>',
+                },
+              },
+            },
+            {
+              id: 'm-prec-bulk',
+              subject: 'Special offer',
+              preview: 'Use link',
+              from: [{ name: 'Shop', email: 'promo@shop.example' }],
+              receivedAt: '2026-12-20T04:30:04Z',
+              'header:Precedence': 'bulk',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p><a href="https://auth.shop.example/magic?token=PROMOTOKEN1234">Sign in</a></p>',
+                },
+              },
+            },
+            {
+              id: 'm-prec-list',
+              subject: 'Mailing list post',
+              preview: 'List digest',
+              from: [{ name: 'List', email: 'list@lists.example' }],
+              receivedAt: '2026-12-20T04:30:05Z',
+              'header:Precedence': 'List',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p><a href="https://auth.lists.example/magic?token=LISTTOKEN12345">Sign in</a></p>',
+                },
+              },
+            },
+            {
+              id: 'm-prec-junk',
+              subject: 'Automated bulk mail',
+              preview: 'Bulk notice',
+              from: [{ name: 'Bulk', email: 'bulk@news.example' }],
+              receivedAt: '2026-12-20T04:30:06Z',
+              'header:Precedence': 'junk',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p><a href="https://auth.news.example/magic?token=JUNKTOKEN12345">Sign in</a></p>',
+                },
+              },
+            },
+            {
+              id: 'm-transactional',
+              subject: 'Your sign-in link',
+              preview: 'Use this link',
+              from: [{ name: 'Acme', email: 'auth@acme.example' }],
+              receivedAt: '2026-12-20T04:30:07Z',
+              'header:List-Unsubscribe': null,
+              'header:List-Unsubscribe-Post': '   ',
+              'header:Precedence': 'normal',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p><a href="https://auth.acme.example/magic?token=VALIDTOKEN1234">Sign in to Acme</a></p>',
+                },
+              },
+            },
+            {
+              id: 'm-auto-submitted',
+              subject: 'Your magic link to sign in',
+              preview: 'Auto-generated transactional auth',
+              from: [{ name: 'Linear', email: 'login@linear.example' }],
+              receivedAt: '2026-12-20T04:30:08Z',
+              'header:Auto-Submitted': 'auto-generated',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p><a href="https://linear.example/auth/magic?token=AUTOAUTH123456">Sign in</a></p>',
+                },
+              },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+
+  assert.equal(hits.length, 7);
+  for (let i = 0; i < 5; i += 1) {
+    assert.equal(hits[i].isBulk, true, `expected bulk flag on ${hits[i].id}`);
+    assert.equal(hits[i].magicLink, null, `expected null magicLink on ${hits[i].id}`);
+  }
+  assert.equal(hits[5].isBulk, undefined);
+  assert.equal('isBulk' in hits[5], false);
+  assert.equal(
+    hits[5].magicLink,
+    'https://auth.acme.example/magic?token=VALIDTOKEN1234',
+  );
+  assert.equal(hits[6].isBulk, undefined);
+  assert.equal(
+    hits[6].magicLink,
+    'https://linear.example/auth/magic?token=AUTOAUTH123456',
+  );
 });

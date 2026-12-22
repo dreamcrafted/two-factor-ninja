@@ -23,6 +23,7 @@ export interface MailHit {
   text: string;
   receivedAt: string;
   magicLink: string | null;
+  isBulk?: boolean;
 }
 
 export interface FastmailErrorOptions {
@@ -212,6 +213,22 @@ function senderInfoOf(record: Record<string, unknown>): {
 
 const RECENT_MAIL_MS = 2 * 60 * 1000;
 const MAIL_TEXT_LIMIT = 16_000;
+const BULK_PRECEDENCE_RE = /\b(?:bulk|list|junk)\b/i;
+
+function hasNonEmptyHeader(
+  record: Record<string, unknown>,
+  key: string,
+): boolean {
+  const value = record[key];
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isBulkOrListMail(record: Record<string, unknown>): boolean {
+  if (hasNonEmptyHeader(record, 'header:List-Unsubscribe')) return true;
+  if (hasNonEmptyHeader(record, 'header:List-Unsubscribe-Post')) return true;
+  const precedence = record['header:Precedence'];
+  return typeof precedence === 'string' && BULK_PRECEDENCE_RE.test(precedence);
+}
 
 export function isRecentMail(receivedAt: string, now = Date.now()): boolean {
   const parsed = Date.parse(receivedAt);
@@ -477,7 +494,10 @@ function mailHit(value: unknown): MailHit | null {
 
   const text = parts.join('\n').slice(0, MAIL_TEXT_LIMIT);
   const snippet = (subject.length > 0 ? subject : preview).slice(0, 180);
-  const magicLink = extractMagicLink(`${subject}\n${plainBody}`, rawHtml);
+  const isBulk = isBulkOrListMail(value);
+  const magicLink = isBulk
+    ? null
+    : extractMagicLink(`${subject}\n${plainBody}`, rawHtml);
   const { sender, senderEmail } = senderInfoOf(value);
   return {
     id: value.id,
@@ -487,6 +507,7 @@ function mailHit(value: unknown): MailHit | null {
     text,
     receivedAt: stringField(value, 'receivedAt'),
     magicLink,
+    ...(isBulk ? { isBulk: true } : {}),
   };
 }
 
@@ -739,6 +760,9 @@ export async function syncInbox(
             'textBody',
             'htmlBody',
             'bodyValues',
+            'header:List-Unsubscribe',
+            'header:List-Unsubscribe-Post',
+            'header:Precedence',
           ],
           fetchTextBodyValues: true,
           fetchHTMLBodyValues: true,
