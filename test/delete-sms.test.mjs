@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
+  canTrashIncomingOnlyThread,
+  confirmsRecoverableChatTrash,
   confirmsSingleMessageDelete,
   pickCodeBubble,
   textHasCode,
@@ -157,4 +159,114 @@ test('confirmsSingleMessageDelete rejects empty and non-Latin global dialogs; te
   );
   assert.ok(match && match[1]);
   assert.equal(Number(match[1].replaceAll('_', '')), 5_000);
+});
+
+test('canTrashIncomingOnlyThread allows incoming-only OTP threads and blocks outgoing/empty/non-OTP', () => {
+  assert.equal(
+    canTrashIncomingOnlyThread(
+      [
+        {
+          outgoing: false,
+          text: "Venmo: 697478 is your code for login. Don't share your code.",
+        },
+      ],
+      '697478',
+    ),
+    true,
+  );
+  assert.equal(
+    canTrashIncomingOnlyThread(
+      [
+        { outgoing: false, text: 'Venmo: 111111 is your code for login.' },
+        { outgoing: false, text: 'Venmo: 697478 is your code for login.' },
+      ],
+      '697478',
+    ),
+    true,
+  );
+  assert.equal(
+    canTrashIncomingOnlyThread(
+      [
+        { outgoing: false, text: 'Venmo: 697478 is your code for login.' },
+        { outgoing: true, text: 'ok' },
+      ],
+      '697478',
+    ),
+    false,
+  );
+  assert.equal(canTrashIncomingOnlyThread([], '697478'), false);
+  assert.equal(
+    canTrashIncomingOnlyThread(
+      [{ outgoing: false, text: 'Order #697478 shipped.' }],
+      '697478',
+    ),
+    false,
+  );
+});
+
+test('confirmsRecoverableChatTrash confirms exact Google Messages trash dialog and rejects unsafe variants', () => {
+  const realDialog =
+    'Move chat with 70924 to trash? Chat will be deleted after 30 days. You can block this number to stop receiving new messages. Restore or delete the chat on your phone.';
+
+  assert.equal(
+    confirmsRecoverableChatTrash(realDialog, 'Move to trash', '70924'),
+    true,
+  );
+  assert.equal(
+    confirmsRecoverableChatTrash(realDialog, 'Move to trash'),
+    true,
+  );
+  // Wrong sender rejected
+  assert.equal(
+    confirmsRecoverableChatTrash(realDialog, 'Move to trash', '72975'),
+    false,
+  );
+  // Permanent deletes rejected
+  assert.equal(
+    confirmsRecoverableChatTrash(
+      'Delete this conversation? This cannot be undone.',
+      'Delete',
+      '70924',
+    ),
+    false,
+  );
+  assert.equal(
+    confirmsRecoverableChatTrash(
+      'Delete this conversation? This cannot be undone.',
+      'Move to trash',
+      '70924',
+    ),
+    false,
+  );
+  // Bulk / plural rejected
+  assert.equal(
+    confirmsRecoverableChatTrash(
+      'Move 2 chats to trash?',
+      'Move to trash',
+      '70924',
+    ),
+    false,
+  );
+  assert.equal(
+    confirmsRecoverableChatTrash(
+      'Move selected conversations to trash?',
+      'Move to trash',
+      '70924',
+    ),
+    false,
+  );
+  // Block & report spam rejected
+  assert.equal(
+    confirmsRecoverableChatTrash(
+      'Block & report spam for chat with 70924 and move to trash?',
+      'Move to trash',
+      '70924',
+    ),
+    false,
+  );
+  // Non-trash button rejected
+  assert.equal(
+    confirmsRecoverableChatTrash(realDialog, 'Cancel', '70924'),
+    false,
+  );
 });

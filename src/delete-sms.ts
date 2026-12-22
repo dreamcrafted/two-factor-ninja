@@ -59,3 +59,64 @@ export function confirmsSingleMessageDelete(
   if (GLOBAL_REJECT_DIALOG_RE.test(dialog)) return false;
   return SINGULAR_MESSAGE_RE.test(dialog);
 }
+
+/**
+ * Allows falling back to recoverable 30-day thread Trash only when every
+ * loaded bubble is incoming (zero outgoing replies) and a keyword-matched OTP
+ * bubble matches `code`.
+ */
+export function canTrashIncomingOnlyThread(
+  bubbles: readonly BubbleChoice[],
+  code: string,
+): boolean {
+  if (bubbles.length === 0) return false;
+  if (bubbles.some((bubble) => bubble.outgoing)) return false;
+  return pickCodeBubble(bubbles, code) !== null;
+}
+
+const CONFIRM_TRASH_BUTTON_RE =
+  /^(?:move\s+to\s+trash|trash|mover\s+a\s+la\s+papelera|mettre\s+[àa]\s+la\s+corbeille|in\s+den\s+papierkorb(?:\s+verschieben)?|sposta\s+nel\s+cestino|mover\s+para\s+a\s+lixeira|naar\s+prullenbak\s+verplaatsen|ゴミ箱に移動|휴지통으로\s*이동|移至回收站|移至垃圾桶)$/i;
+
+const TRASH_DIALOG_RE =
+  /\b(?:trash|bin|papelera|corbeille|papierkorb|cestino|lixeira|prullenbak)\b|ゴミ箱|휴지통|回收站|垃圾桶/i;
+
+const SINGULAR_CHAT_RE =
+  /\b(?:chat|conversation|thread|conversaci[oó]n|unterhaltung|conversazione|conversa|gesprek)\b|チャット|会話|대화|对话|對話/i;
+
+const PERMANENT_OR_BULK_TRASH_REJECT_RE =
+  /\b(?:cannot\s+be\s+undone|permanently|forever|irreversible|conversations|chats|threads|all\s+messages|multiple|selected|everyone|block\s*(?:&|and)\s*report)\b/i;
+
+const MOVE_CHAT_WITH_SENDER_RE = /move\s+chat\s+with\s+(.+?)\s+to\s+trash/i;
+
+/**
+ * Confirms a recoverable single-thread Trash dialog (e.g. Google Messages Web
+ * "Move chat with 70924 to trash? Chat will be deleted after 30 days..."),
+ * rejecting permanent deletes, bulk/plural selections, spam-block dialogs, and
+ * mismatched senders.
+ */
+export function confirmsRecoverableChatTrash(
+  dialogText: string,
+  buttonText: string,
+  expectedSender?: string,
+): boolean {
+  const button = buttonText.replace(/\s+/g, ' ').trim();
+  if (!CONFIRM_TRASH_BUTTON_RE.test(button)) return false;
+  const dialog = dialogText.replace(/\s+/g, ' ').trim();
+  if (dialog.length === 0) return false;
+  if (PERMANENT_OR_BULK_TRASH_REJECT_RE.test(dialog)) return false;
+  if (!TRASH_DIALOG_RE.test(dialog) || !SINGULAR_CHAT_RE.test(dialog)) {
+    return false;
+  }
+  const normalizedExpected = (expectedSender ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+  if (normalizedExpected.length > 0 && normalizedExpected !== 'messages') {
+    const match = MOVE_CHAT_WITH_SENDER_RE.exec(dialog);
+    if (match?.[1]) {
+      const dialogSender = match[1].replace(/\s+/g, ' ').trim().toLowerCase();
+      if (dialogSender !== normalizedExpected) return false;
+    }
+  }
+  return true;
+}
