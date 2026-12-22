@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { extractCode } from '../dist-test/extract-code.mjs';
 import {
+  DEFAULT_JMAP_SESSION_URL,
   FastmailError,
   emailSetFailure,
   inboxIdFrom,
@@ -10,6 +11,8 @@ import {
   isRecentMail,
   mailFrom,
   mailNotice,
+  normalizeJmapSessionUrl,
+  openSession,
   parseRetryAfterMs,
   parseSession,
   syncInbox,
@@ -1211,4 +1214,253 @@ test('mailFrom flags bulk/list headers and suppresses magicLink while leaving tr
     hits[6].magicLink,
     'https://linear.example/auth/magic?token=AUTOAUTH123456',
   );
+});
+
+test('fastmail joins pretty-printed td/th OTP cells and strips HTML comments before slicing', () => {
+  const hits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-pretty-td',
+              subject: 'Verify',
+              preview: '',
+              from: [{ name: 'Acme', email: 'auth@acme.example' }],
+              receivedAt: '2026-12-20T04:30:00Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p>Your verification code:</p><table><tr>\n  <td><span>4</span></td>\n  <td><span>8</span></td>\n  <td><span>2</span></td>\n  <td><span>9</span></td>\n  <td><span>1</span></td>\n  <td><span>3</span></td>\n</tr></table>',
+                },
+              },
+            },
+            {
+              id: 'm-pretty-th',
+              subject: 'Verify',
+              preview: '',
+              from: [{ name: 'Acme', email: 'auth@acme.example' }],
+              receivedAt: '2026-12-20T04:30:01Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value:
+                    '<p>Your login code:</p><table><tr><th>7</th>\n<th>3</th>\n<th>1</th>\n<th>9</th>\n<th>0</th>\n<th>4</th></tr></table>',
+                },
+              },
+            },
+            {
+              id: 'm-comment-padded',
+              subject: 'Magic link',
+              preview: 'Sign in',
+              from: [{ name: 'Linear', email: 'auth@linear.example' }],
+              receivedAt: '2026-12-20T04:30:02Z',
+              htmlBody: [{ partId: 'h1' }],
+              bodyValues: {
+                h1: {
+                  value: `<!-- ${'x'.repeat(70_000)} --><p>Your verification code is 567890</p><a href="https://linear.example/auth/magic?token=AFTERCOMMENT123">Sign in to Linear</a>`,
+                },
+              },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+
+  assert.equal(extractCode(hits[0].text), '482913');
+  assert.equal(extractCode(hits[1].text), '731904');
+  assert.equal(extractCode(hits[2].text), '567890');
+  assert.equal(
+    hits[2].magicLink,
+    'https://linear.example/auth/magic?token=AFTERCOMMENT123',
+  );
+});
+
+test('syncInbox splits Email/query and skips Email/get when seenIds covers all results', async () => {
+  const session = {
+    apiUrl: 'https://api.fastmail.com/jmap/api/',
+    accountId: 'acc1',
+    inboxId: 'inbox1',
+    trashId: null,
+  };
+  const calls = [];
+  const fetchAllSeen = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body.methodCalls.map((c) => c[0]));
+    return jsonResponse({
+      methodResponses: [['Email/query', { ids: ['m1', 'm2'] }, 'q']],
+    });
+  };
+
+  const skipped = await syncInbox(
+    'token-value',
+    session,
+    '2026-11-03T00:00:00.000Z',
+    fetchAllSeen,
+    { seenIds: new Set(['m1', 'm2']) },
+  );
+  assert.deepEqual(calls, [['Email/query']]);
+  assert.deepEqual(skipped.mail, []);
+  assert.equal(skipped.queriedCount, 2);
+
+  calls.length = 0;
+  const fetchPartial = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push(body.methodCalls);
+    if (body.methodCalls[0][0] === 'Email/query') {
+      return jsonResponse({
+        methodResponses: [['Email/query', { ids: ['m3', 'm2', 'm1'] }, 'q']],
+      });
+    }
+    assert.deepEqual(body.methodCalls[0][1].ids, ['m3', 'm2']);
+    return jsonResponse({
+      methodResponses: [
+        [
+          'Email/get',
+          {
+            list: [
+              {
+                id: 'm2',
+                subject: 'Second',
+                preview: 'code 222222',
+                from: [{ email: 'a@example.com' }],
+                receivedAt: '2026-11-04T00:01:00Z',
+              },
+              {
+                id: 'm3',
+                subject: 'First',
+                preview: 'code 333333',
+                from: [{ email: 'a@example.com' }],
+                receivedAt: '2026-11-04T00:02:00Z',
+              },
+            ],
+          },
+          'g',
+        ],
+      ],
+    });
+  };
+
+  const partial = await syncInbox(
+    'token-value',
+    session,
+    '2026-11-03T00:00:00.000Z',
+    fetchPartial,
+    { seenIds: new Set(['m1']) },
+  );
+  assert.equal(calls.length, 2);
+  assert.deepEqual(
+    partial.mail.map((m) => m.id),
+    ['m3', 'm2'],
+  );
+  assert.equal(partial.queriedCount, 3);
+});
+
+test('normalizeJmapSessionUrl, openSession, parseSession, and syncInbox support custom HTTPS JMAP servers', async () => {
+  assert.equal(normalizeJmapSessionUrl(), DEFAULT_JMAP_SESSION_URL);
+  assert.equal(normalizeJmapSessionUrl('   '), DEFAULT_JMAP_SESSION_URL);
+  assert.equal(normalizeJmapSessionUrl(null), DEFAULT_JMAP_SESSION_URL);
+  assert.equal(
+    normalizeJmapSessionUrl('https://jmap.example.org/.well-known/jmap'),
+    'https://jmap.example.org/.well-known/jmap',
+  );
+  for (const bad of [
+    'http://jmap.example.org/jmap/session',
+    'https://user:pass@jmap.example.org/jmap/session',
+    'not-a-url',
+  ]) {
+    assert.throws(
+      () => normalizeJmapSessionUrl(bad),
+      (err) => err instanceof FastmailError && /unexpected session url/i.test(err.message),
+    );
+  }
+
+  const customSessionUrl = 'https://jmap.example.org/.well-known/jmap';
+  const sameDomainSession = parseSession(
+    {
+      apiUrl: 'https://api.example.org/jmap/api/',
+      primaryAccounts: { [MAIL]: 'acc-custom' },
+    },
+    customSessionUrl,
+  );
+  assert.equal(sameDomainSession.apiUrl, 'https://api.example.org/jmap/api/');
+
+  assert.throws(
+    () =>
+      parseSession(
+        {
+          apiUrl: 'https://evil.other/jmap/api/',
+          primaryAccounts: { [MAIL]: 'acc-custom' },
+        },
+        customSessionUrl,
+      ),
+    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+  );
+  assert.throws(
+    () =>
+      parseSession(
+        {
+          apiUrl: 'http://api.example.org/jmap/api/',
+          primaryAccounts: { [MAIL]: 'acc-custom' },
+        },
+        customSessionUrl,
+      ),
+    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+  );
+
+  // Default Fastmail session still rejects non-Fastmail apiUrl
+  assert.throws(
+    () =>
+      parseSession(
+        {
+          apiUrl: 'https://api.example.org/jmap/api/',
+          primaryAccounts: { [MAIL]: 'acc1' },
+        },
+        DEFAULT_JMAP_SESSION_URL,
+      ),
+    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+  );
+
+  // openSession + syncInbox with custom sessionUrl
+  const fetchedUrls = [];
+  const fetchCustom = async (url, init) => {
+    fetchedUrls.push(url);
+    if (url === customSessionUrl) {
+      return jsonResponse({
+        apiUrl: 'https://api.example.org/jmap/api/',
+        primaryAccounts: { [MAIL]: 'acc-custom' },
+      });
+    }
+    const body = JSON.parse(init.body);
+    if (body.methodCalls[0][0] === 'Mailbox/query') {
+      return jsonResponse({
+        methodResponses: [['Mailbox/query', { ids: ['in1'] }, 'mb']],
+      });
+    }
+    return jsonResponse({
+      methodResponses: [
+        ['Email/query', { ids: [] }, 'q'],
+        ['Email/get', { list: [] }, 'g'],
+      ],
+    });
+  };
+  const opened = await openSession('tok', fetchCustom, customSessionUrl);
+  assert.equal(opened.apiUrl, 'https://api.example.org/jmap/api/');
+  const synced = await syncInbox(
+    'tok',
+    opened,
+    '2026-11-03T00:00:00.000Z',
+    fetchCustom,
+    { sessionUrl: customSessionUrl },
+  );
+  assert.equal(synced.session.inboxId, 'in1');
+  assert.deepEqual(fetchedUrls, [
+    customSessionUrl,
+    'https://api.example.org/jmap/api/',
+    'https://api.example.org/jmap/api/',
+  ]);
 });

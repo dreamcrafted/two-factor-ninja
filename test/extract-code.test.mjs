@@ -259,3 +259,32 @@ test('extractCode ignores OTP keywords inside URLs and 4-digit years inside nume
   // Legitimate 4-digit year-like PIN still extracts
   assert.equal(extractCode('Your PIN is 2027'), '2027');
 });
+
+test('extractCode rejects plain numeric durations, US state ZIP codes, and corporate-suffix years', () => {
+  // Plain numeric duration / CSS unit suffixes
+  assert.equal(extractCode('Your code expires in 3600 seconds'), null);
+  assert.equal(extractCode('Verification timeout: 1200 mins'), null);
+  assert.equal(extractCode('Your OTP layout width is 1024 px'), null);
+
+  // US state + 5-digit ZIP codes rejected without false-rejecting IS / PIN
+  assert.equal(
+    extractCode('Verification help: 548 Market St, San Francisco, CA 94107'),
+    null,
+  );
+  assert.equal(
+    extractCode('Security notice sent from Austin TX 78701'),
+    null,
+  );
+  assert.equal(
+    extractCode('Verification help: 548 Market St, San Francisco, ca 94107'),
+    null,
+  );
+  assert.equal(extractCode('Your verification code IS 94107'), '94107');
+  assert.equal(extractCode('Your PIN 94107'), '94107');
+
+  // Corporate suffix + 4-digit year rejected
+  assert.equal(extractCode('Verification notice. Acme Inc. 2026'), null);
+  assert.equal(extractCode('Security code help. Example LLC, 2025'), null);
+  assert.equal(extractCode('Auth service by Widget GmbH 2027'), null);
+  assert.equal(extractCode('Your code is 482913. Acme Inc. 2026'), '482913');
+});

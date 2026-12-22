@@ -57,6 +57,14 @@ const CURRENCY_OR_UNIT_SUFFIX_RE =
   /^\s*(?:%|USD|EUR|GBP|CAD|AUD|JPY|CHF|INR)\b/i;
 const RANGE_UNIT_SUFFIX_RE =
   /^\s*(?:minutes?|mins?|seconds?|secs?|hours?|hrs?|days?|weeks?|months?|years?|%|percent|px|em|rem|am|pm)\b/i;
+const US_STATE_CODE_SRC =
+  '(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)';
+const US_STATE_ZIP_BEFORE_RE = new RegExp(`\\b${US_STATE_CODE_SRC}\\s+$`);
+const US_STATE_ZIP_COMMA_BEFORE_RE = new RegExp(
+  `,\\s*${US_STATE_CODE_SRC}\\s+$`,
+  'i',
+);
+const CORP_SUFFIX_YEAR_RE = /\b(?:inc|llc|ltd|corp|co|gmbh|plc)\.?,?\s*$/i;
 const COPYRIGHT_OR_DATE_YEAR_RE =
   /(?:©|\(c\)|copyright|\bin|\bsince|\buntil|\bthrough|\bfrom|\bjan(?:uary)?|\bfeb(?:ruary)?|\bmar(?:ch)?|\bapr(?:il)?|\bmay|\bjune?|\bjuly?|\baug(?:ust)?|\bsep(?:t(?:ember)?)?|\boct(?:ober)?|\bnov(?:ember)?|\bdec(?:ember)?)\s*$/i;
 const NUMERIC_DATE_BEFORE_YEAR_RE =
@@ -126,8 +134,11 @@ function isExcludedByContext(
     return true;
   }
 
-  // Reject ranges such as "10-15 minutes" or "5-10%".
-  if (rawMatch.includes('-') && RANGE_UNIT_SUFFIX_RE.test(after)) {
+  // Reject durations, CSS lengths, and ranges such as "3600 seconds" or "10-15 minutes".
+  if (
+    (rawMatch.includes('-') || /^\d+$/.test(rawMatch)) &&
+    RANGE_UNIT_SUFFIX_RE.test(after)
+  ) {
     return true;
   }
   if (/^\d{2}-\d{2}$/.test(rawMatch)) {
@@ -138,11 +149,22 @@ function isExcludedByContext(
     }
   }
 
-  // Reject copyright / calendar years (e.g. "© 2026 Linear", "in 2026", "03/21/2027")
-  // while still allowing explicit OTPs like "Your PIN is 2026".
+  // Reject US state + 5-digit ZIP codes (e.g. "San Francisco, CA 94107").
+  if (
+    /^\d{5}$/.test(code) &&
+    (US_STATE_ZIP_BEFORE_RE.test(before) ||
+      US_STATE_ZIP_COMMA_BEFORE_RE.test(before))
+  ) {
+    return true;
+  }
+
+  // Reject copyright / corporate / calendar years (e.g. "© 2026 Linear",
+  // "Acme Inc. 2026", "in 2026", "03/21/2027") while still allowing explicit
+  // OTPs like "Your PIN is 2026".
   if (
     /^(?:19|20)\d{2}$/.test(code) &&
     (COPYRIGHT_OR_DATE_YEAR_RE.test(before) ||
+      CORP_SUFFIX_YEAR_RE.test(before) ||
       NUMERIC_DATE_BEFORE_YEAR_RE.test(before) ||
       NUMERIC_DATE_AFTER_YEAR_RE.test(after))
   ) {

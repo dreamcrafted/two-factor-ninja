@@ -1448,3 +1448,126 @@ test('negative transactional intent suppresses weak sign-in cues unless strong m
     'https://auth.acme.example/magic?token=sTr0ngT0k3n9876',
   );
 });
+
+test('extractMagicLink strips HTML comments before slicing and supports non-English magic-link keywords', () => {
+  // Comment larger than MAX_HTML_SCAN_CHARS must not hide the real magic link.
+  const commentPadded = `<!-- ${'c'.repeat(70_000)} --><p>Use your magic link to sign in:</p><a href="https://auth.acme.example/magic?token=COMMENTSTRIP123">Sign in</a>`;
+  assert.equal(
+    extractMagicLink('', commentPadded),
+    'https://auth.acme.example/magic?token=COMMENTSTRIP123',
+  );
+
+  // Non-English magic-link emails (ES, FR, DE, PT, IT, NL, JA, KO, ZH)
+  const cases = [
+    [
+      'ES',
+      'Usa este enlace mágico para iniciar sesión.',
+      '<a href="https://auth.acme.example/magic?token=EsToken1234567">Iniciar sesión</a>',
+    ],
+    [
+      'FR',
+      'Utilisez ce lien magique pour vous connecter.',
+      '<a href="https://auth.acme.example/magic?token=FrToken1234567">Se connecter</a>',
+    ],
+    [
+      'DE',
+      'Verwenden Sie diesen Anmeldelink zur Bestätigung.',
+      '<a href="https://auth.acme.example/magic?token=DeToken1234567">Anmelden</a>',
+    ],
+    [
+      'PT',
+      'Use este link mágico para acessar sua conta.',
+      '<a href="https://auth.acme.example/magic?token=PtToken1234567">Entrar</a>',
+    ],
+    [
+      'IT',
+      'Usa questo link magico per accedere.',
+      '<a href="https://auth.acme.example/magic?token=ItToken1234567">Accedi</a>',
+    ],
+    [
+      'NL',
+      'Gebruik deze inloglink om verder te gaan.',
+      '<a href="https://auth.acme.example/magic?token=NlToken1234567">Inloggen</a>',
+    ],
+    [
+      'JA',
+      'このログインリンクをクリックしてください。',
+      '<a href="https://auth.acme.example/magic?token=JaToken1234567">ログイン</a>',
+    ],
+    [
+      'KO',
+      '이 로그인 링크를 사용하여 접속하세요.',
+      '<a href="https://auth.acme.example/magic?token=KoToken1234567">로그인</a>',
+    ],
+    [
+      'ZH',
+      '请使用此登录链接完成验证。',
+      '<a href="https://auth.acme.example/magic?token=ZhToken1234567">登录</a>',
+    ],
+  ];
+  for (const [lang, subject, html] of cases) {
+    assert.match(
+      extractMagicLink(subject, html) ?? '',
+      /^https:\/\/auth\.acme\.example\/magic\?token=/,
+      `expected ${lang} magic link to extract`,
+    );
+  }
+
+  // Non-English confirm buttons on confirmation landing pages
+  const prevHtmlElement = globalThis.HTMLElement;
+  class StubBtn {
+    constructor(label) {
+      this.textContent = label;
+      this.innerText = label;
+      this.type = '';
+      this.disabled = false;
+      this.clickedCount = 0;
+      this.shadowRoot = null;
+      this.ownerDocument = null;
+    }
+    hasAttribute() {
+      return false;
+    }
+    getAttribute() {
+      return '';
+    }
+    getClientRects() {
+      return [{ width: 100, height: 40 }];
+    }
+    click() {
+      this.clickedCount += 1;
+    }
+  }
+  globalThis.HTMLElement = StubBtn;
+  try {
+    const view = {
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+    };
+    for (const label of [
+      'Iniciar sesión',
+      'Se connecter',
+      'Anmelden',
+      'Entrar',
+      'Accedi',
+      'Inloggen',
+      'ログイン',
+      '로그인',
+      '登录',
+    ]) {
+      const btn = new StubBtn(label);
+      const doc = {
+        defaultView: view,
+        querySelectorAll(sel) {
+          if (sel.includes('button')) return [btn];
+          return [];
+        },
+      };
+      btn.ownerDocument = doc;
+      const res = submitMagicLinkPage(doc);
+      assert.equal(res.clicked, true, `expected confirm button "${label}" to click`);
+      assert.equal(btn.clickedCount, 1);
+    }
+  } finally {
+    globalThis.HTMLElement = prevHtmlElement;
+  }
+});

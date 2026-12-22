@@ -1289,6 +1289,126 @@ test('fillOtp DOM write safety, Enter/submit suppression, inert Shadow DOM, pass
     });
     rootFilledActive.append(filledActive);
     assert.deepEqual(findOtpAnchorElements(makeDoc(rootFilledActive, filledActive)), []);
+
+    // 18. Connected <form> with no native submit controls falls through to sole safe CTA button
+    const rootFormCta = new StubElement();
+    const formCtaContainer = new StubElement();
+    const fakeNoSubmitForm = {
+      isConnected: true,
+      elements: [],
+      addEventListener() {},
+      removeEventListener() {},
+      requestSubmit() {
+        throw new Error('requestSubmit must not be called without native submitters');
+      },
+    };
+    const formCtaInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: fakeNoSubmitForm,
+    });
+    const formCtaResend = new StubHTMLButtonElement({
+      type: 'button',
+      textContent: 'Resend code',
+    });
+    const formCtaVerify = new StubHTMLButtonElement({
+      type: 'button',
+      textContent: 'Verify',
+    });
+    fakeNoSubmitForm.elements = [formCtaInput, formCtaResend, formCtaVerify];
+    formCtaContainer.append(formCtaInput, formCtaResend, formCtaVerify);
+    rootFormCta.append(formCtaContainer);
+    const formCtaOutcome = fillOtp(makeDoc(rootFormCta, formCtaInput), '482913');
+    assert.equal(formCtaOutcome.filled, true);
+    assert.equal(formCtaOutcome.submitted, true);
+    assert.equal(formCtaVerify.clickedCount, 1);
+    assert.equal(formCtaResend.clickedCount, 0);
+
+    // 18b. Connected <form> with ambiguous, rejected, or disabled native submit controls
+    // must NOT fall through to findSingleContainerCta.
+    for (const submitBtns of [
+      // resend-form?mode=ambiguous: "Resend code" + "Verify" submit buttons
+      [
+        { type: 'submit', textContent: 'Resend code' },
+        { type: 'submit', textContent: 'Verify' },
+      ],
+      // Single disabled submit button inside a form
+      [{ type: 'submit', textContent: 'Verify', disabled: true }],
+      // Rejected submit button paired with a non-submit "Verify" button
+      [
+        { type: 'submit', textContent: 'Resend code' },
+        { type: 'button', textContent: 'Verify' },
+      ],
+    ]) {
+      const rootAmbigForm = new StubElement();
+      const ambigContainer = new StubElement();
+      let formSubmitted = false;
+      const ambigForm = {
+        isConnected: true,
+        elements: [],
+        addEventListener() {},
+        removeEventListener() {},
+        requestSubmit() {
+          formSubmitted = true;
+        },
+      };
+      const ambigInput = new StubHTMLInputElement({
+        autocomplete: 'one-time-code',
+        form: ambigForm,
+      });
+      const btns = submitBtns.map((attrs) => new StubHTMLButtonElement(attrs));
+      ambigForm.elements = [ambigInput, ...btns];
+      ambigContainer.append(ambigInput, ...btns);
+      rootAmbigForm.append(ambigContainer);
+      const ambigOutcome = fillOtp(makeDoc(rootAmbigForm, ambigInput), '773322');
+      assert.equal(ambigOutcome.filled, true);
+      assert.equal(
+        ambigOutcome.submitted,
+        false,
+        `must not auto-submit ${JSON.stringify(submitBtns)}`,
+      );
+      assert.equal(formSubmitted, false);
+      for (const btn of btns) {
+        assert.equal(btn.clickedCount, 0);
+      }
+    }
+
+    // 19. type="password" with current-password / new-password is rejected even with OTP hints or maxLength=1
+    for (const ac of ['current-password', 'new-password', 'section-login current-password']) {
+      const rootPm = new StubElement();
+      const pmInput = new StubHTMLInputElement({
+        type: 'password',
+        autocomplete: ac,
+        inputMode: 'numeric',
+        maxLength: 6,
+        labels: [{ textContent: 'Verification code' }],
+      });
+      rootPm.append(pmInput);
+      const docPm = makeDoc(rootPm, pmInput);
+      assert.equal(hasOtpField(docPm), false, `must reject autocomplete="${ac}"`);
+      assert.equal(fillOtp(docPm, '482913', { autoSubmit: false }).filled, false);
+    }
+    // Single-char password manager boxes are also rejected
+    const rootPmBoxes = new StubElement();
+    const pmBoxContainer = new StubElement();
+    const pmBoxes = Array.from({ length: 6 }, () =>
+      new StubHTMLInputElement({
+        type: 'password',
+        autocomplete: 'current-password',
+        maxLength: 1,
+        width: 44,
+      }),
+    );
+    pmBoxContainer.append(...pmBoxes);
+    rootPmBoxes.append(pmBoxContainer);
+    assert.equal(hasOtpField(makeDoc(rootPmBoxes, pmBoxes[0])), false);
+    // Explicit one-time-code still overrides password type
+    const rootExplicitPw = new StubElement();
+    const explicitPw = new StubHTMLInputElement({
+      type: 'password',
+      autocomplete: 'one-time-code',
+    });
+    rootExplicitPw.append(explicitPw);
+    assert.equal(hasOtpField(makeDoc(rootExplicitPw, explicitPw)), true);
   } finally {
     globalThis.Element = prevElement;
     globalThis.HTMLElement = prevHtmlElement;

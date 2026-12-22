@@ -1,12 +1,19 @@
+import { parseDomain } from './domain-match';
 import { extractMagicLink } from './magic-link';
 
-const SESSION_URL = 'https://api.fastmail.com/jmap/session';
+export const DEFAULT_JMAP_SESSION_URL = 'https://api.fastmail.com/jmap/session';
 const FASTMAIL_HOSTS = ['fastmail.com', 'fastmailusercontent.com'];
 const MAIL_ACCOUNT = 'urn:ietf:params:jmap:mail';
 const USING = ['urn:ietf:params:jmap:core', MAIL_ACCOUNT];
 const FETCH_TIMEOUT_MS = 15_000;
+const MAX_RAW_HTML_BYTES = 262_144;
 const MAX_BODY_VALUE_BYTES = 65_536;
 const MAX_RETRY_AFTER_MS = 3_600_000;
+
+export interface SyncInboxOptions {
+  seenIds?: ReadonlySet<string>;
+  sessionUrl?: string;
+}
 
 export interface FastmailSession {
   apiUrl: string;
@@ -111,18 +118,65 @@ function isFastmailHost(hostname: string): boolean {
   );
 }
 
-function fastmailApiUrl(value: string): string {
+export function normalizeJmapSessionUrl(value?: string | null): string {
+  if (value === undefined || value === null) return DEFAULT_JMAP_SESSION_URL;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return DEFAULT_JMAP_SESSION_URL;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    throw new FastmailError('unexpected session url (unparseable)', 0);
+  }
+  const allowed =
+    url.protocol === 'https:' &&
+    url.username.length === 0 &&
+    url.password.length === 0 &&
+    url.hostname.replace(/\.$/, '').length > 0;
+  if (!allowed) {
+    throw new FastmailError(
+      `unexpected session url (${url.hostname || url.protocol})`,
+      0,
+    );
+  }
+  return url.toString();
+}
+
+function fastmailApiUrl(value: string, sessionUrl?: string): string {
+  const resolvedSessionUrl = normalizeJmapSessionUrl(sessionUrl);
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     throw new FastmailError('unexpected api url (unparseable)', 0);
   }
-  const allowed =
+  const basicOk =
     url.protocol === 'https:' &&
     url.username.length === 0 &&
     url.password.length === 0 &&
-    isFastmailHost(url.hostname);
+    url.hostname.replace(/\.$/, '').length > 0;
+  let allowed = false;
+  if (basicOk) {
+    if (resolvedSessionUrl === DEFAULT_JMAP_SESSION_URL) {
+      allowed = isFastmailHost(url.hostname);
+    } else {
+      const sessionHost = new URL(resolvedSessionUrl).hostname
+        .toLowerCase()
+        .replace(/\.$/, '');
+      const apiHost = url.hostname.toLowerCase().replace(/\.$/, '');
+      if (apiHost === sessionHost) {
+        allowed = true;
+      } else {
+        const sessionParsed = parseDomain(sessionHost);
+        const apiParsed = parseDomain(apiHost);
+        allowed =
+          sessionParsed !== null &&
+          apiParsed !== null &&
+          sessionParsed.suffix.length > 0 &&
+          apiParsed.domain === sessionParsed.domain;
+      }
+    }
+  }
   if (!allowed) {
     throw new FastmailError(`unexpected api url (${url.hostname})`, 0);
   }
@@ -145,11 +199,14 @@ export function isMailId(value: string): boolean {
   return true;
 }
 
-export function parseSession(body: unknown): FastmailSession {
+export function parseSession(
+  body: unknown,
+  sessionUrl?: string,
+): FastmailSession {
   if (!isRecord(body) || typeof body.apiUrl !== 'string') {
     throw new FastmailError('bad session', 0);
   }
-  const apiUrl = fastmailApiUrl(body.apiUrl);
+  const apiUrl = fastmailApiUrl(body.apiUrl, sessionUrl);
   if (!isRecord(body.primaryAccounts)) {
     throw new FastmailError('bad session', 0);
   }
@@ -360,6 +417,15 @@ function stripHtmlBlock(
   return out.join('');
 }
 
+const INLINE_TAG = '(?:span|b|strong|em|i|u|font|small)';
+const SINGLE_CHAR_CELL_RUN_RE = new RegExp(
+  `(?:<(?:td|th)\\b[^<>]*>\\s*(?:<${INLINE_TAG}\\b[^<>]*>\\s*[A-Za-z0-9-]\\s*<\\/${INLINE_TAG}>|[A-Za-z0-9-])\\s*<\\/(?:td|th)>\\s*){2,}`,
+  'gi',
+);
+const SINGLE_CHAR_CELL_RE = new RegExp(
+  `<(?:td|th)\\b[^<>]*>\\s*(?:<${INLINE_TAG}\\b[^<>]*>\\s*([A-Za-z0-9-])\\s*<\\/${INLINE_TAG}>|([A-Za-z0-9-]))\\s*<\\/(?:td|th)>`,
+  'gi',
+);
 const SINGLE_CHAR_INLINE_RUN_RE =
   /(?:<(?:span|b|strong|em|i|u|font|small)\b[^>]*>\s*[A-Za-z0-9-]\s*<\/(?:span|b|strong|em|i|u|font|small)>\s*){2,}/gi;
 const SINGLE_CHAR_INLINE_TAG_RE =
@@ -375,19 +441,32 @@ function collapseTextWhitespace(value: string): string {
     .trim();
 }
 
-function htmlToText(rawHtml: string): string {
-  const bounded = rawHtml.slice(0, MAX_BODY_VALUE_BYTES);
+function stripHtmlNoise(rawHtml: string): string {
+  const bounded = rawHtml.slice(0, MAX_RAW_HTML_BYTES);
   const withoutComments = stripHtmlBlock(bounded, '<!--', '-->');
   const withoutScripts = stripHtmlBlock(
     withoutComments,
     '<script',
     '</script>',
   );
-  const withoutStyles = stripHtmlBlock(withoutScripts, '<style', '</style>');
+  return stripHtmlBlock(withoutScripts, '<style', '</style>');
+}
+
+function htmlToTextFromCleaned(cleanedHtml: string): string {
+  // Join pretty-printed single-character <td>/<th> runs (including cells
+  // wrapped in a single inline tag) before stripping tags or breaking lines.
+  const joinedCellRuns = cleanedHtml.replace(SINGLE_CHAR_CELL_RUN_RE, (run) => {
+    const chars: string[] = [];
+    for (const m of run.matchAll(SINGLE_CHAR_CELL_RE)) {
+      const ch = m[1] ?? m[2];
+      if (ch) chars.push(ch);
+    }
+    return ` ${chars.join('')} `;
+  });
 
   // Preserve line breaks on block boundaries so codes on one line never glue
   // with footer years on the next line.
-  const withBreaks = withoutStyles.replace(
+  const withBreaks = joinedCellRuns.replace(
     /<(?:br\b[^>]*\/?|\/(?:p|div|tr|li|h[1-6]|section|article|header|footer|table)\b[^>]*)>/gi,
     '\n',
   );
@@ -461,11 +540,14 @@ function mailHit(value: unknown): MailHit | null {
     }
     plainParts.push(entry.value);
   }
-  const rawHtml = htmlParts.join('\n').slice(0, MAX_BODY_VALUE_BYTES);
+  const cleanedHtml = stripHtmlNoise(htmlParts.join('\n')).slice(
+    0,
+    MAX_BODY_VALUE_BYTES,
+  );
   const plainBody = collapseTextWhitespace(
     plainParts.join('\n').slice(0, MAX_BODY_VALUE_BYTES),
   );
-  const htmlText = htmlToText(rawHtml);
+  const htmlText = htmlToTextFromCleaned(cleanedHtml);
 
   // Build deduplicated body text (collapsing whitespace BEFORE slicing to MAIL_TEXT_LIMIT)
   // so mailNotice does not repeat identical preview + plainBody + htmlText copies.
@@ -497,7 +579,7 @@ function mailHit(value: unknown): MailHit | null {
   const isBulk = isBulkOrListMail(value);
   const magicLink = isBulk
     ? null
-    : extractMagicLink(`${subject}\n${plainBody}`, rawHtml);
+    : extractMagicLink(`${subject}\n${plainBody}`, cleanedHtml);
   const { sender, senderEmail } = senderInfoOf(value);
   return {
     id: value.id,
@@ -613,8 +695,9 @@ async function jmap(
   token: string,
   methodCalls: unknown[],
   fetchImpl: FetchLike,
+  sessionUrl?: string,
 ): Promise<unknown> {
-  const apiUrl = fastmailApiUrl(session.apiUrl);
+  const apiUrl = fastmailApiUrl(session.apiUrl, sessionUrl);
   const signal = timeoutSignal();
   const response = await fetchImpl(apiUrl, {
     method: 'POST',
@@ -630,12 +713,14 @@ async function jmap(
   return readJson(response);
 }
 
-async function openSession(
+export async function openSession(
   token: string,
   fetchImpl: FetchLike,
+  sessionUrl?: string,
 ): Promise<FastmailSession> {
+  const resolvedSessionUrl = normalizeJmapSessionUrl(sessionUrl);
   const signal = timeoutSignal();
-  const response = await fetchImpl(SESSION_URL, {
+  const response = await fetchImpl(resolvedSessionUrl, {
     headers: {
       Accept: 'application/json',
       Authorization: `Bearer ${token}`,
@@ -645,7 +730,7 @@ async function openSession(
   if (!response.ok) {
     throw await failedResponse(response, 'session failed', token);
   }
-  return parseSession(await readJson(response));
+  return parseSession(await readJson(response), resolvedSessionUrl);
 }
 
 /** Moves one email to Trash. The inbox copy is removed. Trash can restore it. */
@@ -701,13 +786,43 @@ export async function trashEmail(
   return current;
 }
 
+const EMAIL_GET_PROPERTIES = [
+  'id',
+  'subject',
+  'preview',
+  'from',
+  'receivedAt',
+  'textBody',
+  'htmlBody',
+  'bodyValues',
+  'header:List-Unsubscribe',
+  'header:List-Unsubscribe-Post',
+  'header:Precedence',
+];
+
+function queryIdsFrom(body: unknown): string[] {
+  const payload = payloadNamed(body, 'Email/query');
+  if (!payload || !Array.isArray(payload.ids)) return [];
+  const ids: string[] = [];
+  for (const id of payload.ids) {
+    if (typeof id === 'string' && isMailId(id)) ids.push(id);
+  }
+  return ids;
+}
+
 export async function syncInbox(
   token: string,
   session: FastmailSession | null,
   afterIso: string,
   fetchImpl: FetchLike = fetch,
-): Promise<{ session: FastmailSession; mail: MailHit[] }> {
-  const current = session ?? (await openSession(token, fetchImpl));
+  options: SyncInboxOptions = {},
+): Promise<{
+  session: FastmailSession;
+  mail: MailHit[];
+  queriedCount?: number;
+}> {
+  const { seenIds, sessionUrl } = options;
+  const current = session ?? (await openSession(token, fetchImpl, sessionUrl));
 
   let inboxId = current.inboxId;
   if (!inboxId) {
@@ -726,44 +841,79 @@ export async function syncInbox(
         ],
       ],
       fetchImpl,
+      sessionUrl,
     );
     inboxId = inboxIdFrom(mailbox);
     if (!inboxId) throw new FastmailError('no inbox', 0);
   }
 
   const next = { ...current, inboxId };
+  const queryCall: unknown[] = [
+    'Email/query',
+    {
+      accountId: next.accountId,
+      filter: { inMailbox: inboxId, after: afterIso },
+      sort: [{ property: 'receivedAt', isAscending: false }],
+      limit: 16,
+    },
+    'q',
+  ];
+
+  if (seenIds !== undefined) {
+    const queryResult = await jmap(
+      next,
+      token,
+      [queryCall],
+      fetchImpl,
+      sessionUrl,
+    );
+    const ids = queryIdsFrom(queryResult);
+    const unseenIds = ids.filter((id) => !seenIds.has(id));
+    if (unseenIds.length === 0) {
+      return { session: next, mail: [], queriedCount: ids.length };
+    }
+    const messages = await jmap(
+      next,
+      token,
+      [
+        [
+          'Email/get',
+          {
+            accountId: next.accountId,
+            ids: unseenIds,
+            properties: EMAIL_GET_PROPERTIES,
+            fetchTextBodyValues: true,
+            fetchHTMLBodyValues: true,
+            maxBodyValueBytes: MAX_BODY_VALUE_BYTES,
+          },
+          'g',
+        ],
+      ],
+      fetchImpl,
+      sessionUrl,
+    );
+    const mail = mailFrom(messages);
+    const order = new Map<string, number>();
+    unseenIds.forEach((id, index) => order.set(id, index));
+    mail.sort(
+      (left, right) =>
+        (order.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+        (order.get(right.id) ?? Number.MAX_SAFE_INTEGER),
+    );
+    return { session: next, mail, queriedCount: ids.length };
+  }
+
   const messages = await jmap(
     next,
     token,
     [
-      [
-        'Email/query',
-        {
-          accountId: next.accountId,
-          filter: { inMailbox: inboxId, after: afterIso },
-          sort: [{ property: 'receivedAt', isAscending: false }],
-          limit: 16,
-        },
-        'q',
-      ],
+      queryCall,
       [
         'Email/get',
         {
           accountId: next.accountId,
           '#ids': { resultOf: 'q', name: 'Email/query', path: '/ids' },
-          properties: [
-            'id',
-            'subject',
-            'preview',
-            'from',
-            'receivedAt',
-            'textBody',
-            'htmlBody',
-            'bodyValues',
-            'header:List-Unsubscribe',
-            'header:List-Unsubscribe-Post',
-            'header:Precedence',
-          ],
+          properties: EMAIL_GET_PROPERTIES,
           fetchTextBodyValues: true,
           fetchHTMLBodyValues: true,
           maxBodyValueBytes: MAX_BODY_VALUE_BYTES,
@@ -772,6 +922,7 @@ export async function syncInbox(
       ],
     ],
     fetchImpl,
+    sessionUrl,
   );
   return { session: next, mail: mailFrom(messages) };
 }

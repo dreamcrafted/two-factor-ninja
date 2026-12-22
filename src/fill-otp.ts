@@ -212,6 +212,19 @@ function hasStandalonePasswordWord(text: string): boolean {
   return /\bpassword\b/i.test(text.replace(/one[-\s]?time\s+password/gi, ''));
 }
 
+function hasPasswordManagerAutocomplete(element: HTMLElement): boolean {
+  const hasPmToken = (attr: string | null): boolean => {
+    if (!attr) return false;
+    const tokens = attr.trim().toLowerCase().split(/\s+/);
+    return (
+      tokens.includes('current-password') || tokens.includes('new-password')
+    );
+  };
+  if (hasPmToken(element.getAttribute('autocomplete'))) return true;
+  const host = shadowHostOf(getRootNodeSafe(element));
+  return hasPmToken(host?.getAttribute('autocomplete') ?? null);
+}
+
 function isAllowedPasswordOtp(
   element: HTMLInputElement,
   text: string,
@@ -219,6 +232,7 @@ function isAllowedPasswordOtp(
 ): boolean {
   if (element.type.toLowerCase() !== 'password') return true;
   if (isOneTime(element)) return true;
+  if (hasPasswordManagerAutocomplete(element)) return false;
   if (forDigitBox && element.maxLength === 1) return true;
   if (hasStandalonePasswordWord(text)) return false;
   if (STRONG_OTP_HINT.test(text)) return true;
@@ -532,7 +546,7 @@ function submitControlLabel(element: HTMLElement): string {
   return parts.join(' ');
 }
 
-function submitControls(
+function visibleSubmitControls(
   form: HTMLFormElement,
 ): (HTMLButtonElement | HTMLInputElement)[] {
   const visibleSubmitters: (HTMLButtonElement | HTMLInputElement)[] = [];
@@ -548,6 +562,13 @@ function submitControls(
       visibleSubmitters.push(element);
     }
   }
+  return visibleSubmitters;
+}
+
+function submitControls(
+  form: HTMLFormElement,
+): (HTMLButtonElement | HTMLInputElement)[] {
+  const visibleSubmitters = visibleSubmitControls(form);
   // If more than one visible submit button exists (even if one is temporarily
   // disabled while another says "Resend code"), treat the form as ambiguous.
   if (visibleSubmitters.length > 1) return [];
@@ -693,17 +714,21 @@ function advance(element: OtpField, expected: string): FillOutcome {
   const held = element.isConnected && element.value === expected;
   const form = element.form;
   if (form?.isConnected) {
-    const count = submitControls(form).length;
-    const submitted = shouldRequestSubmit({
-      held,
-      enterHandled: enter.handled,
-      enabledSubmitters: count,
-    })
-      ? submitOwnedForm(element)
-      : false;
-    return { filled: true, enter: enter.pressed, submitted };
+    const visibleSubmitters = visibleSubmitControls(form);
+    if (visibleSubmitters.length > 0) {
+      const count = submitControls(form).length;
+      const submitted = shouldRequestSubmit({
+        held,
+        enterHandled: enter.handled,
+        enabledSubmitters: count,
+      })
+        ? submitOwnedForm(element)
+        : false;
+      return { filled: true, enter: enter.pressed, submitted };
+    }
   }
-  // Safe single-CTA fallback for non-<form> SPA / Shadow DOM OTP containers.
+  // Safe single-CTA fallback for non-<form> SPA / Shadow DOM OTP containers,
+  // and <form> containers with no visible native submit control (e.g. type="button").
   const cta = findSingleContainerCta(element);
   if (
     cta &&

@@ -297,6 +297,19 @@ test('corpus: false-positive emails return no OTP, no magic link, and flag bulk 
       `,
       expectBulk: false,
     },
+    {
+      id: 'fp-duration-zip-corp-year',
+      subject: 'Security policy update',
+      preview: 'Verification session timeout updated',
+      from: [{ name: 'Acme Corp', email: 'notice@acme.example.test' }],
+      receivedAt: '2026-12-20T12:00:00Z',
+      html: `
+        <p>Your verification session expires in 3600 seconds.</p>
+        <p>548 Market St, San Francisco, CA 94107</p>
+        <p>Acme Inc. 2026</p>
+      `,
+      expectBulk: false,
+    },
   ];
 
   for (const item of cases) {

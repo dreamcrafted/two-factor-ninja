@@ -90,13 +90,13 @@ const NON_TOKEN_QUERY_VALUES =
   /^(?:true|false|yes|no|required|expired|timeout|standard|default|email|password|web|mobile|desktop)$/i;
 
 const AUTH_TEXT =
-  /(?:sign\s+in|log\s+in|magic\s+link|verify\s+(?:your\s+)?email|confirm\s+(?:your\s+)?(?:email|sign[-\s]?in|log[-\s]?in)|one-click\s+(?:sign[-\s]?in|log[-\s]?in|login)|complete\s+(?:sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace)/i;
+  /(?:sign\s+in|log\s+in|magic\s+link|verify\s+(?:your\s+)?email|confirm\s+(?:your\s+)?(?:email|sign[-\s]?in|log[-\s]?in)|one-click\s+(?:sign[-\s]?in|log[-\s]?in|login)|complete\s+(?:sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace|\biniciar\s+sesi[óo]n\b|\benlace\s+m[áa]gico\b|\benlace\s+de\s+(?:inicio\s+de\s+sesi[óo]n|acceso|verificaci[óo]n)\b|\bverifica(?:r)?\s+tu\s+correo\b|\bconfirma(?:r)?\s+tu\s+(?:correo|inicio\s+de\s+sesi[óo]n)\b|\bse\s+connecter\b|\blien\s+magique\b|\blien\s+de\s+connexion\b|\bv[ée]rifi(?:er|ez)\s+votre\s+(?:adresse\s+)?e-?mail\b|\bconfirm(?:er|ez)\s+votre\s+(?:adresse\s+)?e-?mail\b|\banmelden\b|\beinloggen\b|\banmeldelink\b|\bbest[äa]tigungslink\b|\be-?mail(?:-adresse)?\s+best[äa]tigen\b|\banmeldung\s+best[äa]tigen\b|\bentrar\b|\bfazer\s+login\b|\blink\s+m[áa]gico\b|\blink\s+de\s+(?:acesso|login)\b|\bverifi(?:car|que)\s+seu\s+e-?mail\b|\bconfirm(?:ar|e)\s+seu\s+e-?mail\b|\baccedi\b|\baccedere\b|\blink\s+magico\b|\blink\s+di\s+accesso\b|\bverifica\s+la\s+tua\s+email\b|\bconferma\s+la\s+tua\s+email\b|\binloggen\b|\bmagische\s+link\b|\binloglink\b|\bbevestig\s+je\s+e-?mail\b|\bverifieer\s+je\s+e-?mail\b|ログイン|サインイン|マジックリンク|ログインリンク|メールアドレスを(?:確認|認証)|로그인|매직\s*링크|로그인\s*링크|이메일\s*(?:인증|확인)|登录|登入|魔法链接|登录链接|登入連結|验证(?:您的)?邮箱|驗證(?:您的)?電子郵件)/i;
 
 const MESSAGE_AUTH_INTENT_RE =
-  /\b(?:sign\s*[- ]?in|log\s*[- ]?in|login|magic\s+link|one[-\s]?time\s+(?:link|sign[-\s]?in|log[-\s]?in|login|access)|one[-\s]?click|passwordless|verify\s+(?:your\s+)?(?:email|account|identity|sign[-\s]?in|log[-\s]?in)|confirm\s+(?:your\s+)?(?:email|account|sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace|access\s+your\s+account)\b/i;
+  /(?:\b(?:sign\s*[- ]?in|log\s*[- ]?in|login|magic\s+link|one[-\s]?time\s+(?:link|sign[-\s]?in|log[-\s]?in|login|access)|one[-\s]?click|passwordless|verify\s+(?:your\s+)?(?:email|account|identity|sign[-\s]?in|log[-\s]?in)|confirm\s+(?:your\s+)?(?:email|account|sign[-\s]?in|log[-\s]?in)|authenticate|enter\s+workspace|access\s+your\s+account|iniciar\s+sesi[óo]n|enlace\s+m[áa]gico|enlace\s+de\s+(?:inicio\s+de\s+sesi[óo]n|acceso|verificaci[óo]n)|verifica(?:r)?\s+tu\s+correo|confirma(?:r)?\s+tu\s+(?:correo|inicio\s+de\s+sesi[óo]n)|se\s+connecter|lien\s+magique|lien\s+de\s+connexion|v[ée]rifi(?:er|ez)\s+votre\s+(?:adresse\s+)?e-?mail|confirm(?:er|ez)\s+votre\s+(?:adresse\s+)?e-?mail|anmelden|einloggen|anmeldelink|best[äa]tigungslink|e-?mail(?:-adresse)?\s+best[äa]tigen|anmeldung\s+best[äa]tigen|entrar|fazer\s+login|link\s+m[áa]gico|link\s+de\s+(?:acesso|login)|verifi(?:car|que)\s+seu\s+e-?mail|confirm(?:ar|e)\s+seu\s+e-?mail|accedi|accedere|link\s+magico|link\s+di\s+accesso|verifica\s+la\s+tua\s+email|conferma\s+la\s+tua\s+email|inloggen|magische\s+link|inloglink|bevestig\s+je\s+e-?mail|verifieer\s+je\s+e-?mail)\b|ログイン|サインイン|マジックリンク|ログインリンク|メールアドレスを(?:確認|認証)|로그인|매직\s*링크|로그인\s*링크|이메일\s*(?:인증|확인)|登录|登入|魔法链接|登录链接|登入連結|验证(?:您的)?邮箱|驗證(?:您的)?電子郵件)/i;
 
 const STRONG_MAGIC_LINK_INTENT_RE =
-  /\b(?:magic\s+link|one[-\s]?time\s+(?:link|sign[-\s]?in|log[-\s]?in|login|access)|one[-\s]?click\s+(?:sign[-\s]?in|log[-\s]?in|login)|passwordless|verify\s+(?:your\s+)?(?:email|account|identity|sign[-\s]?in|log[-\s]?in)|confirm\s+(?:your\s+)?(?:email|account|sign[-\s]?in|log[-\s]?in)|click\s+(?:the\s+)?(?:button|link)(?:\s+below)?\s+to\s+(?:sign\s*in|log\s*in|verify)|sign\s*in\s+(?:with|using)\s+this\s+(?:link|button)|enter\s+workspace|complete\s+(?:your\s+)?(?:sign[-\s]?in|log[-\s]?in))\b/i;
+  /(?:\b(?:magic\s+link|one[-\s]?time\s+(?:link|sign[-\s]?in|log[-\s]?in|login|access)|one[-\s]?click\s+(?:sign[-\s]?in|log[-\s]?in|login)|passwordless|verify\s+(?:your\s+)?(?:email|account|identity|sign[-\s]?in|log[-\s]?in)|confirm\s+(?:your\s+)?(?:email|account|sign[-\s]?in|log[-\s]?in)|click\s+(?:the\s+)?(?:button|link)(?:\s+below)?\s+to\s+(?:sign\s*in|log\s*in|verify)|sign\s*in\s+(?:with|using)\s+this\s+(?:link|button)|enter\s+workspace|complete\s+(?:your\s+)?(?:sign[-\s]?in|log[-\s]?in)|enlace\s+m[áa]gico|enlace\s+de\s+(?:inicio\s+de\s+sesi[óo]n|acceso|verificaci[óo]n)|verifica(?:r)?\s+tu\s+correo|confirma(?:r)?\s+tu\s+(?:correo|inicio\s+de\s+sesi[óo]n)|lien\s+magique|lien\s+de\s+connexion|v[ée]rifi(?:er|ez)\s+votre\s+(?:adresse\s+)?e-?mail|confirm(?:er|ez)\s+votre\s+(?:adresse\s+)?e-?mail|anmeldelink|best[äa]tigungslink|e-?mail(?:-adresse)?\s+best[äa]tigen|anmeldung\s+best[äa]tigen|link\s+m[áa]gico|link\s+de\s+(?:acesso|login)|verifi(?:car|que)\s+seu\s+e-?mail|confirm(?:ar|e)\s+seu\s+e-?mail|link\s+magico|link\s+di\s+accesso|verifica\s+la\s+tua\s+email|conferma\s+la\s+tua\s+email|magische\s+link|inloglink|bevestig\s+je\s+e-?mail|verifieer\s+je\s+e-?mail)\b|マジックリンク|ログインリンク|メールアドレスを(?:確認|認証)|매직\s*링크|로그인\s*링크|이메일\s*(?:인증|확인)|魔法链接|登录链接|登入連結|验证(?:您的)?邮箱|驗證(?:您的)?電子郵件)/i;
 
 const NEGATIVE_TRANSACTIONAL_INTENT_RE =
   /\b(?:secure\s+message|account\s+inquiry|replied\s+to\s+your\s+(?:comment|post|thread)|workflow\s+run|run\s+failed|statement(?:\s+is)?\s+ready|monthly\s+(?:statement|bill|billing)|invoice\b|order\s+confirmation|has\s+shipped|shipping\s+update|delivery\s+update|track\s+your\s+(?:order|package|shipment)|weekly\s+digest|daily\s+digest|newsletter|you\s+have\s+a\s+new\s+(?:message|reply|comment|notification))\b/i;
@@ -112,7 +112,7 @@ const BARE_URL_RE = /https:\/\/[^\s<>"')\]}]+/gi;
 
 // Require explicit auth-specific confirmation text (no bare "Continue").
 const CONFIRM_LABEL_RE =
-  /^(?:sign\s*in|log\s*in|continue\s+(?:to\s+(?:sign\s*in|log\s*in)|sign\s*in|log\s*in)|verify(?:\s+(?:email|account|sign[- ]?in|log[- ]?in))?|confirm(?:\s+(?:sign[- ]?in|log[- ]?in|email|login))?|complete\s+(?:sign[- ]?in|log[- ]?in)|yes,?\s*(?:sign\s*in|it['\u2019]?s\s+me))$/i;
+  /^(?:sign\s*in|log\s*in|continue\s+(?:to\s+(?:sign\s*in|log\s*in)|sign\s*in|log\s*in)|verify(?:\s+(?:email|account|sign[- ]?in|log[- ]?in))?|confirm(?:\s+(?:sign[- ]?in|log[- ]?in|email|login))?|complete\s+(?:sign[- ]?in|log[- ]?in)|yes,?\s*(?:sign\s*in|it['\u2019]?s\s+me)|iniciar\s+sesi[óo]n|se\s+connecter|anmelden|einloggen|entrar|fazer\s+login|accedi|inloggen|confirmar(?:\s+(?:inicio\s+de\s+sesi[óo]n|acceso|correo))?|confirmer(?:\s+(?:la\s+connexion|mon\s+e-?mail))?|best[äa]tigen|bevestigen|ログイン|サインイン|로그인|登录|登入)$/i;
 
 // Generic action labels that make a page ambiguous when paired with an auth confirm button.
 const AMBIGUOUS_CONFIRM_LABEL_RE =
@@ -520,6 +520,25 @@ interface ParsedHtmlAnchor {
   around: string;
 }
 
+function stripHtmlCommentsLinear(input: string): string {
+  const out: string[] = [];
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    const start = input.indexOf('<!--', cursor);
+    if (start === -1) {
+      out.push(input.slice(cursor));
+      break;
+    }
+    out.push(input.slice(cursor, start), ' ');
+    const close = input.indexOf('-->', start + 4);
+    if (close === -1) break;
+    cursor = close + 3;
+  }
+
+  return out.join('');
+}
+
 function stripBlockTagLinear(
   input: string,
   tagName: 'style' | 'script',
@@ -595,7 +614,7 @@ function findTagCloseQuoteAware(html: string, start: number): number {
 function scanHtmlAnchors(rawHtml: string): ParsedHtmlAnchor[] {
   const bounded = rawHtml.slice(0, MAX_RAW_HTML_CHARS);
   const cleaned = stripBlockTagLinear(
-    stripBlockTagLinear(bounded, 'style'),
+    stripBlockTagLinear(stripHtmlCommentsLinear(bounded), 'style'),
     'script',
   );
   const html = cleaned.slice(0, MAX_HTML_SCAN_CHARS);
@@ -657,7 +676,10 @@ export function extractMagicLink(text: string, html = ''): string | null {
     html.length > 0
       ? stripTagsWithAlt(
           stripBlockTagLinear(
-            stripBlockTagLinear(html.slice(0, MAX_RAW_HTML_CHARS), 'style'),
+            stripBlockTagLinear(
+              stripHtmlCommentsLinear(html.slice(0, MAX_RAW_HTML_CHARS)),
+              'style',
+            ),
             'script',
           ),
         )

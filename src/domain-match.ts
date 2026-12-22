@@ -469,7 +469,7 @@ const BRAND_BY_DOMAIN = new Map<string, BrandGroup>();
 const BRAND_PATTERNS: { brand: string; pattern: RegExp; ambiguous: boolean }[] =
   [];
 
-function parseDomain(host: string): ParsedDomain | null {
+export function parseDomain(host: string): ParsedDomain | null {
   const clean = host.trim().toLowerCase().replace(/\.$/, '');
   if (clean.length === 0 || isIpLiteral(clean)) return null;
   const labels = clean.split('.').filter((part) => part.length > 0);
@@ -715,8 +715,8 @@ function detectIdentity(
     .replace(/\S+@\S+/g, ' ')
     .replace(/[<>]/g, ' ');
 
-  for (const { brand, pattern } of BRAND_PATTERNS) {
-    if (pattern.test(senderWithoutEmail)) {
+  for (const { brand, pattern, ambiguous } of BRAND_PATTERNS) {
+    if (!ambiguous && pattern.test(senderWithoutEmail)) {
       const group = BRAND_BY_NAME.get(brand) ?? null;
       return { brand, group, exactDomain: null };
     }
@@ -744,6 +744,13 @@ function detectIdentity(
           exactDomain: parsed.domain,
         };
       }
+    }
+  }
+
+  for (const { brand, pattern, ambiguous } of BRAND_PATTERNS) {
+    if (ambiguous && pattern.test(senderWithoutEmail)) {
+      const group = BRAND_BY_NAME.get(brand) ?? null;
+      return { brand, group, exactDomain: null };
     }
   }
 

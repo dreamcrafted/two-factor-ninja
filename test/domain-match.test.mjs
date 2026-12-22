@@ -418,3 +418,32 @@ test('isIpLiteral, isLocalOrIpHost, IPv6/IPv4 boundaries, trailing-dot/case, .te
     );
   }
 });
+
+test('detectIdentity prioritizes non-ambiguous display brands, then emailHost, then ambiguous display brands', () => {
+  // Ambiguous display brand words must not override a legitimate corporate email domain.
+  assert.deepEqual(
+    matchSenderToHost(
+      'Office IT <it@acmecorp.com>',
+      'Your verification code is 482913',
+      'sso.acmecorp.com',
+    ),
+    { status: 'match', brand: 'acmecorp' },
+  );
+  assert.deepEqual(
+    matchSenderToHost(
+      'Live Events <auth@liveevents.com>',
+      'Your verification code is 482913',
+      'liveevents.com',
+    ),
+    { status: 'match', brand: 'liveevents' },
+  );
+  // Non-ambiguous display brand still catches impersonation attempts from evil domains.
+  assert.deepEqual(
+    matchSenderToHost(
+      'PayPal <alert@evil.com>',
+      'Your verification code is 482913',
+      'evil.com',
+    ),
+    { status: 'mismatch', brand: 'paypal' },
+  );
+});
