@@ -58,15 +58,15 @@
     <circle cx="40.4" cy="33.25" r="3.05" fill="#7dcea0"/>
   </g>
   <text x="84" y="39" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="20" font-weight="700" fill="#f8fafc" letter-spacing="-0.3">Two Factor Ninja</text>
-  <text x="84" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12.5" font-weight="500" fill="#94a3b8">Local-Only Security Core Architecture</text>
+  <text x="84" y="57" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12.5" font-weight="500" fill="#94a3b8">Local-Only 2FA &amp; Magic-Link Architecture</text>
 
   <!-- Header Status Pills -->
-  <rect x="854" y="26" width="212" height="28" rx="14" fill="#7dcea0" fill-opacity="0.12" stroke="#7dcea0" stroke-opacity="0.38" stroke-width="1"/>
-  <circle cx="878" cy="40" r="4" fill="#7dcea0"/>
-  <text x="890" y="44" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" fill="#7dcea0" letter-spacing="0.4">100% LOCAL · ZERO CLOUD</text>
+  <rect x="818" y="26" width="212" height="28" rx="14" fill="#7dcea0" fill-opacity="0.12" stroke="#7dcea0" stroke-opacity="0.38" stroke-width="1"/>
+  <circle cx="842" cy="40" r="4" fill="#7dcea0"/>
+  <text x="854" y="44" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" fill="#7dcea0" letter-spacing="0.4">100% LOCAL · ZERO CLOUD</text>
 
-  <rect x="1078" y="26" width="90" height="28" rx="14" fill="#93c5fd" fill-opacity="0.12" stroke="#93c5fd" stroke-opacity="0.36" stroke-width="1"/>
-  <text x="1123" y="44" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" fill="#93c5fd" letter-spacing="0.4">AGPL-3.0</text>
+  <rect x="1042" y="26" width="126" height="28" rx="14" fill="#93c5fd" fill-opacity="0.12" stroke="#93c5fd" stroke-opacity="0.36" stroke-width="1"/>
+  <text x="1105" y="44" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600" fill="#93c5fd" letter-spacing="0.4">AGPL-3.0 CORE</text>
 
   <!-- Local Device Trust Boundary -->
   <rect x="28" y="92" width="1144" height="406" rx="16" fill="#0b1120" fill-opacity="0.5" stroke="#334155" stroke-width="1.4" stroke-dasharray="6 5"/>
@@ -103,24 +103,24 @@
   <!-- COLUMN 1: Local Sources (Unified Sky Blue) -->
   <rect x="48" y="140" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
   <rect x="48" y="152" width="3.5" height="68" rx="1.75" fill="#93c5fd"/>
-  <text x="68" y="177" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">Browser Tabs</text>
+  <text x="68" y="177" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">SMS &amp; Chat</text>
   <rect x="252" y="162" width="46" height="20" rx="10" fill="#93c5fd" fill-opacity="0.14" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="1"/>
   <text x="275" y="176" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#93c5fd">DOM</text>
-  <text x="68" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Google Messages &amp; webmail DOM</text>
+  <text x="68" y="205" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11.5" fill="#cbd5e1">Google Messages, WhatsApp, Telegram</text>
 
   <rect x="48" y="256" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
   <rect x="48" y="268" width="3.5" height="68" rx="1.75" fill="#93c5fd"/>
-  <text x="68" y="293" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">Fastmail JMAP</text>
+  <text x="68" y="293" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">Email &amp; Webmail</text>
   <rect x="218" y="278" width="80" height="20" rx="10" fill="#93c5fd" fill-opacity="0.14" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="1"/>
   <text x="258" y="292" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#93c5fd">fastmail.ts</text>
-  <text x="68" y="321" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Direct HTTPS (fastmail.com only)</text>
+  <text x="68" y="321" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11.5" fill="#cbd5e1">Fastmail, Gmail, Outlook, Proton Mail</text>
 
   <rect x="48" y="382" width="266" height="92" rx="12" fill="url(#core-card-bg)" stroke="#1e293b" stroke-width="1.2"/>
   <rect x="48" y="394" width="3.5" height="68" rx="1.75" fill="#93c5fd"/>
   <text x="68" y="419" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="14.5" font-weight="700" fill="#f8fafc">macOS Companion</text>
   <rect x="210" y="404" width="88" height="20" rx="10" fill="#93c5fd" fill-opacity="0.14" stroke="#93c5fd" stroke-opacity="0.35" stroke-width="1"/>
   <text x="254" y="418" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="600" fill="#93c5fd">companion.ts</text>
-  <text x="68" y="447" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="12" fill="#cbd5e1">Local stdio · iMessage &amp; Apple Mail</text>
+  <text x="68" y="447" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11.5" fill="#cbd5e1">Local stdio · iMessage &amp; Apple Mail</text>
 
   <!-- COLUMN 2: Auditable Core (Unified Mint Pipeline) -->
   <rect x="366" y="140" width="468" height="334" rx="14" fill="url(#core-hero-bg)" stroke="#7dcea0" stroke-opacity="0.45" stroke-width="1.5"/>
@@ -205,5 +205,7 @@
   <circle cx="268" cy="528" r="4" fill="#f0d78c"/>
   <text x="280" y="532" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11.5" fill="#cbd5e1">Cancelable Cleanup</text>
 
-  <text x="1168" y="532" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748b">twofactorninja.com · dreamcrafted/two-factor-ninja</text>
+  <text x="724" y="532" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="11.5" fill="#94a3b8">Free: 1 active watcher · Pro: Unlimited + Magic Links</text>
+
+  <text x="1168" y="532" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748b">twofactorninja.com</text>
 </svg>
