@@ -1464,3 +1464,66 @@ test('normalizeJmapSessionUrl, openSession, parseSession, and syncInbox support 
     'https://api.example.org/jmap/api/',
   ]);
 });
+
+test('mailFrom handles FedEx HTML-only password reset email and strips style noise', () => {
+  const emspPadding = '&emsp;'.repeat(56);
+  const fedexHtml = `<html lang="en">
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+<title>FedEx</title>
+<!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+<style type="text/css">body .showonmobile { display: none; }</style>
+</head>
+<body>
+${emspPadding}
+<table><tr><td>Dear William,</td></tr></table>
+<table><tr><td>We received your request to reset your <a href="https://www.fedex.com">fedex.com</a> password.</td></tr></table>
+<table><tr><td>509913 is your <a href="https://www.fedex.com">fedex.com</a> verification code.</td></tr></table>
+<table><tr><td>This code will expire in 10 minutes and will only work one time. Do not share this code with anyone.</td></tr></table>
+<table><tr><td>©2026 FedEx. All rights reserved.</td></tr></table>
+<table><tr><td>ID ENS 1082</td></tr></table>
+</body>
+</html>`;
+
+  const hits = mailFrom({
+    methodResponses: [
+      [
+        'Email/get',
+        {
+          list: [
+            {
+              id: 'm-fedex-reset',
+              subject: 'Fedex.com Password Reset Request',
+              preview:
+                'Dear William, We received your request to reset your fedex.com password. 509913 is y',
+              from: [
+                {
+                  name: 'FedEx.com Online Services',
+                  email: 'onlineservice@fedex.com',
+                },
+              ],
+              receivedAt: '2026-12-22T16:40:33Z',
+              textBody: [{ partId: '1', type: 'text/html' }],
+              htmlBody: [{ partId: '1', type: 'text/html' }],
+              bodyValues: { '1': { value: fedexHtml } },
+            },
+          ],
+        },
+        'g',
+      ],
+    ],
+  });
+
+  assert.equal(hits.length, 1);
+  assert.equal(extractCode(hits[0].text), '509913');
+  assert.equal(hits[0].magicLink, null);
+  assert.equal(hits[0].isBulk, undefined);
+  const notice = mailNotice(hits[0]);
+  assert.doesNotMatch(notice, /showonmobile/i);
+  assert.equal(
+    notice.startsWith('Fedex.com Password Reset Request\n'),
+    true,
+  );
+  assert.match(notice, /Dear William,/);
+  assert.match(notice, /509913 is your fedex\.com verification code/);
+});

@@ -288,3 +288,45 @@ test('extractCode rejects plain numeric durations, US state ZIP codes, and corpo
   assert.equal(extractCode('Auth service by Widget GmbH 2027'), null);
   assert.equal(extractCode('Your code is 482913. Acme Inc. 2026'), '482913');
 });
+
+test('extractCode recovers truncated password-reset previews without false positives', () => {
+  const truncatedPreviews = [
+    'Fedex.com Password Reset Request\nDear William, We received your request to reset your fedex.com password. 509913 is your fedex.com',
+    'Fedex.com Password Reset Request\nDear William, We received your request to reset your fedex.com password. 509913 is your',
+    'Fedex.com Password Reset Request\nDear William, We received your request to reset your fedex.com password. 509913 is y',
+    'Fedex.com Password Reset Request\nDear William, We received your request to reset your fedex.com password. 509913 is',
+    'Fedex.com Password Reset Request\nDear William, We received your request to reset your fedex.com password. 509913',
+    'Fedex.com Password Reset Request\nDear William, We received your request to reset your fedex.com password. 509913…',
+  ];
+  for (const preview of truncatedPreviews) {
+    assert.equal(extractCode(preview), '509913', preview);
+  }
+
+  // False-positive guards for password-reset emails
+  assert.equal(
+    extractCode('Password Reset Request\nThank you. ID ENS 1082'),
+    null,
+  );
+  assert.equal(
+    extractCode('Password Reset Request\n© 2026 FedEx. All rights reserved.'),
+    null,
+  );
+  assert.equal(
+    extractCode(
+      'Password Reset Request\n548 Market St, San Francisco, CA 94107',
+    ),
+    null,
+  );
+  assert.equal(
+    extractCode(
+      'Password Reset Request\n509913 is your order number for this shipment.',
+    ),
+    null,
+  );
+  assert.equal(
+    extractCode(
+      'We received a request. Visit https://example.com/password-reset/help. 509913 is your',
+    ),
+    null,
+  );
+});

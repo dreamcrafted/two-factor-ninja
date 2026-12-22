@@ -74,6 +74,13 @@ const NON_OTP_PREFIX_RE =
   /(?:\b(?:order|invoice|ticket|case|tracking|receipt|ref(?:erence)?(?:\s+(?:id|no|num|number))?|error(?:\s+code)?|status(?:\s+code)?|http(?:\s+status)?|port|ext(?:ension)?|apt|suite|unit|p\.?o\.?\s*box|zip(?:\s+code)?|postal(?:\s+code)?|area(?:\s+code)?|country(?:\s+code)?|promo(?:\s+code)?|coupon(?:\s+code)?|discount(?:\s+code)?|referral(?:\s+code)?|voucher(?:\s+code)?|gift(?:\s+code)?|invite(?:\s+code)?|sort(?:\s+code)?|product(?:\s+code)?|item(?:\s+code)?|routing(?:\s+number)?|account(?:\s+number)?|total|subtotal|amount|price|balance|fee|cost))\s*(?:(?:#|no\.?|num\.?|id)\s*)?[:=-]?\s*$/i;
 const COLON_EXCLUDED_BEFORE_RE =
   /(?:\b(?:zip|postal|area|country|promo|coupon|discount|referral|voucher|gift|invite|error|status|sort|product|item)\s+code|\b(?:order|invoice|ticket|case|tracking|receipt|total|subtotal|amount|price|balance|fee|cost|port|time|date|at|https?|mailto|tel|ftp))\s*$/i;
+const AUTH_RESET_CONTEXT =
+  /\b(?:password\s+reset|reset(?:\s+your)?(?:\s+[a-z0-9.-]+){0,3}\s+password|account\s+recovery|identity\s+verification|verify\s+your\s+(?:account|identity|email|phone))\b/gi;
+const IS_YOUR_AFTER_RE = /^[ \t]+is[ \t]+your\b/i;
+const IS_YOUR_NON_OTP_RE =
+  /^[ \t]+is[ \t]+your[ \t]+(?:new[ \t]+)?(?:order|invoice|ticket|case|tracking|receipt|ref(?:erence)?|account|routing|balance|total|subtotal|amount|price|fee|cost|zip|postal|area|promo|coupon|discount|referral|voucher|gift|invite|confirmation[ \t]+number|phone|member(?:ship)?|customer|policy|claim|room|flight|gate|seat|year)\b/i;
+const TRUNCATED_IS_YOUR_END_RE =
+  /^(?:[ \t]+is(?:[ \t]+y(?:o(?:u(?:r)?)?)?)?)?(?:\.{1,3}|\u2026)?\s*$/i;
 
 export function isOtpCode(value: unknown): value is string {
   return (
@@ -354,6 +361,39 @@ function colonFallback(text: string, found: Candidate[]): string | null {
   return null;
 }
 
+function truncatedAuthFallback(
+  text: string,
+  found: Candidate[],
+  urlSpans: readonly Span[],
+): string | null {
+  const plainNumeric = found.filter((c) => c.kind === 'numeric');
+  if (plainNumeric.length !== 1) return null;
+  const only = plainNumeric[0];
+  if (!only) return null;
+
+  const contexts = spans(text, AUTH_RESET_CONTEXT).filter(
+    (ctx) => !urlSpans.some((u) => ctx.start < u.end && ctx.end > u.start),
+  );
+  if (contexts.length === 0) return null;
+
+  const after = text.slice(only.end);
+  if (IS_YOUR_AFTER_RE.test(after) && !IS_YOUR_NON_OTP_RE.test(after)) {
+    return only.code;
+  }
+  if (TRUNCATED_IS_YOUR_END_RE.test(after)) {
+    const before = sameLineBefore(text, only.start, 40);
+    const atSentenceStart =
+      before.trim().length === 0 || /[.!?]\s*$/.test(before);
+    const nearContext = contexts.some(
+      (ctx) => only.start >= ctx.end && only.start - ctx.end <= 80,
+    );
+    if (atSentenceStart && nearContext) {
+      return only.code;
+    }
+  }
+  return null;
+}
+
 export function explainCode(text: string): {
   code: string | null;
   candidates: string[];
@@ -392,7 +432,8 @@ export function explainCode(text: string): {
 
   const code =
     closestCode(linePreserved, all, urlSpans) ??
-    colonFallback(linePreserved, numeric);
+    colonFallback(linePreserved, numeric) ??
+    truncatedAuthFallback(linePreserved, numeric, urlSpans);
   return {
     code,
     candidates: unique,
