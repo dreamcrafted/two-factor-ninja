@@ -338,3 +338,45 @@ test('corpus: false-positive emails return no OTP, no magic link, and flag bulk 
     }
   }
 });
+
+test('corpus: false-positive SMS return no OTP and no magic link', () => {
+  const smsCases = [
+    {
+      name: 'Appointment reminder with physical door code',
+      text: 'Clinic reminds you of your appointment on Wednesday, Apr 12, 2026 at 10:30 AM for 45 min. Please note for in person appointments our door code is 482913 then press button at the bottom to unlock.',
+    },
+    {
+      name: 'Short colon door/gate code',
+      text: 'Delivery instructions — Gate code: 482913',
+    },
+    {
+      name: 'Promo SMS with percent off before code keyword',
+      text: 'Acme Store: Thanks for joining Acme. Take 15% off your order with code SAVE15. We will keep you in the loop on new launches.',
+    },
+    {
+      name: 'Promo SMS with dollar off after code keyword',
+      text: 'Acme Store: Use code DEAL20 for $20 off your next purchase!',
+    },
+    {
+      name: 'Security alert SMS with "If this wasn\'t you" bare link',
+      text: "We noticed a login to your Acme account from a new device or browser at 3:45 PM CDT on March 12. If this wasn't you, let us know: https://account.acme.example/secure?token=AlertTok987654321&type=device",
+    },
+    {
+      name: 'Marketing SMS whose URL path contains /login/<token>',
+      text: "Don't just pick 20 years: the right term depends on your situation. Tell us a little about yourself, and we'll find a policy that works for you: https://app.acme.example/login/AbCdEfGhIjKlMnOpQrStUvWx Msg&data rates may apply. Text STOP to quit.",
+    },
+    {
+      name: 'Clinic discharge documents ready SMS with /auth/signin link',
+      text: 'Hi, there are discharge documents ready from a recent visit to Acme Clinic. Tap the link for access: https://portal.acme.example/care/auth/signin?token=ClinicTok987654321 To opt out reply STOP.',
+    },
+  ];
+
+  for (const item of smsCases) {
+    assert.equal(extractCode(item.text), null, `${item.name}: expected no OTP`);
+    assert.equal(
+      extractMagicLink(item.text),
+      null,
+      `${item.name}: expected no magic link`,
+    );
+  }
+});
