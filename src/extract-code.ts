@@ -14,7 +14,7 @@ const MAX_KEYWORD_DISTANCE = 48;
 const LONE_KEYWORD_DISTANCE = 240;
 
 const ASCII_KEYWORD =
-  /\b(?:otp|one[-\s]?time(?:\s+password)?|passcode|verification(?:\s+code)?|security\s+code|login\s+code|sign[-\s]?in\s+code|access\s+code|auth(?:entication)?(?:\s+code)?|confirmation\s+code|pin|2fa|mfa|(?<!area\s)(?<!zip\s)(?<!postal\s)(?<!country\s)(?<!bar\s)(?<!qr\s)(?<!promo\s)(?<!coupon\s)(?<!discount\s)(?<!referral\s)(?<!voucher\s)(?<!gift\s)(?<!invite\s)(?<!error\s)(?<!status\s)(?<!http\s)(?<!exit\s)(?<!return\s)(?<!source\s)(?<!color\s)(?<!hex\s)(?<!sort\s)(?<!swift\s)(?<!product\s)(?<!item\s)(?<!order\s)(?<!tracking\s)(?<!dress\s)(?<!building\s)code)\b/gi;
+  /\b(?:otp|one[-\s]?time(?:\s+password)?|passcode|verification(?:\s+code)?|security\s+code|login\s+code|sign[-\s]?in\s+code|access\s+code|auth(?:entication)?(?:\s+code)?|confirmation\s+code|pin|2fa|mfa|(?<!area\s)(?<!zip\s)(?<!postal\s)(?<!country\s)(?<!bar\s)(?<!qr\s)(?<!promo\s)(?<!coupon\s)(?<!discount\s)(?<!referral\s)(?<!voucher\s)(?<!gift\s)(?<!invite\s)(?<!error\s)(?<!status\s)(?<!http\s)(?<!exit\s)(?<!return\s)(?<!source\s)(?<!color\s)(?<!hex\s)(?<!sort\s)(?<!swift\s)(?<!product\s)(?<!item\s)(?<!order\s)(?<!tracking\s)(?<!dress\s)(?<!building\s)(?<!door\s)(?<!gate\s)(?<!entry\s)(?<!keypad\s)(?<!lockbox\s)(?<!garage\s)(?<!lobby\s)(?<!alarm\s)(?<!wi-?fi\s)code)\b/gi;
 
 const OTHER_KEYWORD =
   /验证码|驗證碼|校验码|安全码|动态密码|動態密碼|認証番号|認証コード|確認コード|セキュリティコード|ワンタイムパスワード|パスコード|인증번호|인증코드|보안코드|확인코드|일회용\s*비밀번호|код(?:\s+(?:подтверждения|безопасности|доступа|проверки|входа))?|пароль(?:\s+для\s+входа)?|c[óo]digo|codice(?:\s+di\s+(?:verifica|sicurezza|accesso|conferma))?|(?:best[äa]tigungs|sicherheits|verifizierungs|anmelde|zugangs|einmal|pr[üu]f|freischalt|aktivierungs|authentifizierungs)code|einmalpasswort|(?:verificatie|bevestigings|beveiligings|inlog|toegangs)code|kod\s+weryfikacyjny|doğrulama\s+kodu|verifieringskod|bekr[äa]ftelsekod|eng[åa]ngskod/gi;
@@ -71,9 +71,13 @@ const NUMERIC_DATE_BEFORE_YEAR_RE =
   /(?:\b\d{1,2}[/.-]\d{1,2}[/.-]|\b\d{1,2}\/)$/;
 const NUMERIC_DATE_AFTER_YEAR_RE = /^[/.-]\d{1,2}[/.-]\d{1,2}\b/;
 const NON_OTP_PREFIX_RE =
-  /(?:\b(?:order|invoice|ticket|case|tracking|receipt|ref(?:erence)?(?:\s+(?:id|no|num|number))?|error(?:\s+code)?|status(?:\s+code)?|http(?:\s+status)?|port|ext(?:ension)?|apt|suite|unit|p\.?o\.?\s*box|zip(?:\s+code)?|postal(?:\s+code)?|area(?:\s+code)?|country(?:\s+code)?|promo(?:\s+code)?|coupon(?:\s+code)?|discount(?:\s+code)?|referral(?:\s+code)?|voucher(?:\s+code)?|gift(?:\s+code)?|invite(?:\s+code)?|sort(?:\s+code)?|product(?:\s+code)?|item(?:\s+code)?|routing(?:\s+number)?|account(?:\s+number)?|total|subtotal|amount|price|balance|fee|cost))\s*(?:(?:#|no\.?|num\.?|id)\s*)?[:=-]?\s*$/i;
+  /(?:\b(?:order|invoice|ticket|case|tracking|receipt|ref(?:erence)?(?:\s+(?:id|no|num|number))?|error(?:\s+code)?|status(?:\s+code)?|http(?:\s+status)?|port|ext(?:ension)?|apt|suite|unit|p\.?o\.?\s*box|zip(?:\s+code)?|postal(?:\s+code)?|area(?:\s+code)?|country(?:\s+code)?|promo(?:\s+code)?|coupon(?:\s+code)?|discount(?:\s+code)?|referral(?:\s+code)?|voucher(?:\s+code)?|gift(?:\s+code)?|invite(?:\s+code)?|sort(?:\s+code)?|product(?:\s+code)?|item(?:\s+code)?|(?:door|gate|entry|keypad|lockbox|garage|lobby|alarm|wi-?fi)\s+code|routing(?:\s+number)?|account(?:\s+number)?|total|subtotal|amount|price|balance|fee|cost))\s*(?:(?:#|no\.?|num\.?|id)\s*)?[:=-]?\s*$/i;
 const COLON_EXCLUDED_BEFORE_RE =
-  /(?:\b(?:zip|postal|area|country|promo|coupon|discount|referral|voucher|gift|invite|error|status|sort|product|item)\s+code|\b(?:order|invoice|ticket|case|tracking|receipt|total|subtotal|amount|price|balance|fee|cost|port|time|date|at|https?|mailto|tel|ftp))\s*$/i;
+  /(?:\b(?:zip|postal|area|country|promo|coupon|discount|referral|voucher|gift|invite|error|status|sort|product|item|door|gate|entry|keypad|lockbox|garage|lobby|alarm|wi-?fi)\s+code|\b(?:order|invoice|ticket|case|tracking|receipt|total|subtotal|amount|price|balance|fee|cost|port|time|date|at|https?|mailto|tel|ftp))\s*$/i;
+const PROMO_DISCOUNT_BEFORE_RE =
+  /\b(?:(?:\d+\s*%|[$€£¥₹]\s*\d+)\s+off\b|off\s+(?:your\s+)?(?:first\s+|next\s+)?(?:order|purchase|cart|booking|subscription|plan)\b|save\s+(?:\d+\s*%|[$€£¥₹]\s*\d+)\b|promo(?:tional)?\s+offer\b|discount\s+on\b)/i;
+const PROMO_DISCOUNT_AFTER_RE =
+  /\b(?:for\s+(?:\d+\s*%|[$€£¥₹]\s*\d+)\s+off\b|to\s+(?:get|save)\s+(?:\d+\s*%|[$€£¥₹]\s*\d+)\b|off\s+(?:your\s+)?(?:first\s+|next\s+)?(?:order|purchase|cart)\b)/i;
 const AUTH_RESET_CONTEXT =
   /\b(?:password\s+reset|reset(?:\s+your)?(?:\s+[a-z0-9.-]+){0,3}\s+password|account\s+recovery|identity\s+verification|verify\s+your\s+(?:account|identity|email|phone))\b/gi;
 const IS_YOUR_AFTER_RE = /^[ \t]+is[ \t]+your\b/i;
@@ -179,6 +183,15 @@ function isExcludedByContext(
   }
 
   if (NON_OTP_PREFIX_RE.test(before)) return true;
+
+  const promoBefore = sameLineBefore(text, start, 72);
+  const promoAfter = sameLineAfter(text, end, 48);
+  if (
+    PROMO_DISCOUNT_BEFORE_RE.test(promoBefore) ||
+    PROMO_DISCOUNT_AFTER_RE.test(promoAfter)
+  ) {
+    return true;
+  }
 
   return false;
 }

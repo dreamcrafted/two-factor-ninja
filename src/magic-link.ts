@@ -56,7 +56,10 @@ const DESTRUCTIVE_URL_PATH =
   /\/(?:revoke|deny|reject|block|lock|freeze|suspend|disable|logout|log[-_]?out|sign[-_]?out|signout|cancel|opt[-_]?out|optout|reset(?:[-_]?password)?|password[-_]?reset|forgot[-_]?password|change[-_]?password|delete[-_]?account|deactivate|close[-_]?account|report|flag|abuse|dispute|security[-_]?alert|activity)\b|[?&](?:action|op|intent|mode|type)=(?:revoke|deny|reject|block|lock|logout|signout|cancel|optout|reset|delete|report)\b/i;
 
 const DESTRUCTIVE_TEXT =
-  /\b(?:revoke|deny|reject|block|lock(?:\s+(?:my|your|the)?\s*account)?|freeze|suspend|log\s*out|sign\s*out|cancel|opt\s*out|unsubscribe|reset(?:\s+(?:my|your)?\s*password)?|not\s+me|wasn['\u2019]?t\s+me|didn['\u2019]?t\s+(?:request|sign\s*in|authorize)|was\s+not\s+me|review\s+(?:activity|security|devices?|sessions?)|secure\s+(?:my|your)\s+account|report\s+(?:this|suspicious|fraud|phishing)|manage\s+(?:devices?|sessions?|preferences)|track\s+(?:your\s+)?(?:order|shipment|package)|view\s+(?:order|receipt|invoice))\b/i;
+  /\b(?:revoke|deny|reject|block|lock(?:\s+(?:my|your|the)?\s*account)?|freeze|suspend|log\s*out|sign\s*out|cancel|opt\s*out|unsubscribe|reset(?:\s+(?:my|your)?\s*password)?|not\s+(?:me|you)|wasn['\u2019]?t\s+(?:me|you)|didn['\u2019]?t\s+(?:request|sign\s*in|authorize)|was\s+not\s+(?:me|you)|review\s+(?:activity|security|devices?|sessions?)|secure\s+(?:my|your)\s+account|report\s+(?:this|suspicious|fraud|phishing)|manage\s+(?:devices?|sessions?|preferences)|track\s+(?:your\s+)?(?:order|shipment|package)|view\s+(?:order|receipt|invoice))\b/i;
+
+const BARE_URL_SECURITY_ALERT_RE =
+  /\b(?:if\s+this\s+(?:wasn['\u2019]?t|was\s+not)\s+(?:you|me)|(?:wasn['\u2019]?t|was\s+not)\s+(?:you|me),?\s*(?:let\s+us\s+know|report|tap|click|secure|lock)|we\s+noticed\s+a\s+(?:new\s+)?(?:login|sign[-\s]?in)\b|unrecognized\s+(?:device|login|sign[-\s]?in))\b/i;
 
 const NON_AUTH_CTA_TEXT =
   /\b(?:(?:view|see|check|download|read|review)\s+(?:my\s+|your\s+|the\s+|latest\s+|account\s+)?(?:balance|statements?|bills?|invoices?|receipts?|orders?|payments?|messages?|documents?|details|summary|reports?|billing)|(?:pay|make)\s+(?:my\s+|your\s+|a\s+)?(?:bill|balance|invoice|payment|now)|(?:update|edit|change)\s+(?:my\s+|your\s+)?(?:payment|billing|card|settings|preferences|profile|contact\s+info(?:rmation)?|notifications?)|manage\s+(?:my\s+|your\s+)?(?:account|billing|subscriptions?|payments?|notifications?|settings))\b/i;
@@ -99,16 +102,22 @@ const STRONG_MAGIC_LINK_INTENT_RE =
   /(?:\b(?:magic\s+link|one[-\s]?time\s+(?:link|sign[-\s]?in|log[-\s]?in|login|access)|one[-\s]?click\s+(?:sign[-\s]?in|log[-\s]?in|login)|passwordless|verify\s+(?:your\s+)?(?:email|account|identity|sign[-\s]?in|log[-\s]?in)|confirm\s+(?:your\s+)?(?:email|account|sign[-\s]?in|log[-\s]?in)|click\s+(?:the\s+)?(?:button|link)(?:\s+below)?\s+to\s+(?:sign\s*in|log\s*in|verify)|sign\s*in\s+(?:with|using)\s+this\s+(?:link|button)|enter\s+workspace|complete\s+(?:your\s+)?(?:sign[-\s]?in|log[-\s]?in)|enlace\s+m[áa]gico|enlace\s+de\s+(?:inicio\s+de\s+sesi[óo]n|acceso|verificaci[óo]n)|verifica(?:r)?\s+tu\s+correo|confirma(?:r)?\s+tu\s+(?:correo|inicio\s+de\s+sesi[óo]n)|lien\s+magique|lien\s+de\s+connexion|v[ée]rifi(?:er|ez)\s+votre\s+(?:adresse\s+)?e-?mail|confirm(?:er|ez)\s+votre\s+(?:adresse\s+)?e-?mail|anmeldelink|best[äa]tigungslink|e-?mail(?:-adresse)?\s+best[äa]tigen|anmeldung\s+best[äa]tigen|link\s+m[áa]gico|link\s+de\s+(?:acesso|login)|verifi(?:car|que)\s+seu\s+e-?mail|confirm(?:ar|e)\s+seu\s+e-?mail|link\s+magico|link\s+di\s+accesso|verifica\s+la\s+tua\s+email|conferma\s+la\s+tua\s+email|magische\s+link|inloglink|bevestig\s+je\s+e-?mail|verifieer\s+je\s+e-?mail)\b|マジックリンク|ログインリンク|メールアドレスを(?:確認|認証)|매직\s*링크|로그인\s*링크|이메일\s*(?:인증|확인)|魔法链接|登录链接|登入連結|验证(?:您的)?邮箱|驗證(?:您的)?電子郵件)/i;
 
 const NEGATIVE_TRANSACTIONAL_INTENT_RE =
-  /\b(?:secure\s+message|account\s+inquiry|replied\s+to\s+your\s+(?:comment|post|thread)|workflow\s+run|run\s+failed|statement(?:\s+is)?\s+ready|monthly\s+(?:statement|bill|billing)|invoice\b|order\s+confirmation|has\s+shipped|shipping\s+update|delivery\s+update|track\s+your\s+(?:order|package|shipment)|weekly\s+digest|daily\s+digest|newsletter|you\s+have\s+a\s+new\s+(?:message|reply|comment|notification))\b/i;
+  /\b(?:secure\s+message|account\s+inquiry|replied\s+to\s+your\s+(?:comment|post|thread)|workflow\s+run|run\s+failed|statement(?:\s+is)?\s+ready|(?:discharge\s+)?documents?\s+(?:are\s+)?ready|results?\s+(?:are\s+)?ready|monthly\s+(?:statement|bill|billing)|invoice\b|order\s+confirmation|has\s+shipped|shipping\s+update|delivery\s+update|track\s+your\s+(?:order|package|shipment)|weekly\s+digest|daily\s+digest|newsletter|you\s+have\s+a\s+new\s+(?:message|reply|comment|notification))\b/i;
+
+const BARE_URL_RE = /https:\/\/[^\s<>"')\]}]+/gi;
+
+function stripBareUrls(value: string): string {
+  return value.replace(BARE_URL_RE, ' ').replace(/\s+/g, ' ').trim();
+}
 
 function hasMessageAuthIntent(context: string): boolean {
   if (context.length === 0) return true;
-  if (STRONG_MAGIC_LINK_INTENT_RE.test(context)) return true;
-  if (NEGATIVE_TRANSACTIONAL_INTENT_RE.test(context)) return false;
-  return MESSAGE_AUTH_INTENT_RE.test(context);
+  const prose = stripBareUrls(context);
+  if (prose.length === 0) return true;
+  if (STRONG_MAGIC_LINK_INTENT_RE.test(prose)) return true;
+  if (NEGATIVE_TRANSACTIONAL_INTENT_RE.test(prose)) return false;
+  return MESSAGE_AUTH_INTENT_RE.test(prose);
 }
-
-const BARE_URL_RE = /https:\/\/[^\s<>"')\]}]+/gi;
 
 // Require explicit auth-specific confirmation text (no bare "Continue").
 const CONFIRM_LABEL_RE =
@@ -495,6 +504,13 @@ function scoreAuthCandidate(
   ) {
     return 0;
   }
+  if (
+    anchorText.length === 0 &&
+    BARE_URL_SECURITY_ALERT_RE.test(aroundText) &&
+    !STRONG_MAGIC_LINK_INTENT_RE.test(aroundText)
+  ) {
+    return 0;
+  }
 
   let hasAuthUrl = false;
   if (hasAuthUrlPathOrQuery(parsed)) {
@@ -707,9 +723,12 @@ export function extractMagicLink(text: string, html = ''): string | null {
   for (const match of boundedText.matchAll(BARE_URL_RE)) {
     const candidate = cleanTrailingPunctuation(match[0]);
     const idx = match.index;
-    const around = boundedText
-      .slice(Math.max(0, idx - 100), idx + match[0].length + 100)
-      .replace(/\s+/g, ' ');
+    const beforeUrl = boundedText.slice(Math.max(0, idx - 100), idx);
+    const afterUrl = boundedText.slice(
+      idx + match[0].length,
+      idx + match[0].length + 100,
+    );
+    const around = `${beforeUrl} ${afterUrl}`.replace(/\s+/g, ' ').trim();
     const score = scoreAuthCandidate(candidate, '', around, hasMessageIntent);
     if (score >= 2 && score > bestScore) {
       bestScore = score;
