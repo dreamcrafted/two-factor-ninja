@@ -1418,3 +1418,452 @@ test('fillOtp DOM write safety, Enter/submit suppression, inert Shadow DOM, pass
     globalThis.ShadowRoot = prevShadowRoot;
   }
 });
+
+test('fillOtp ignores authenticator-app / TOTP prompts without blocking SMS/email OTP screens', () => {
+  const prevElement = globalThis.Element;
+  const prevHtmlElement = globalThis.HTMLElement;
+  const prevInput = globalThis.HTMLInputElement;
+  const prevButton = globalThis.HTMLButtonElement;
+  const prevTextarea = globalThis.HTMLTextAreaElement;
+  const prevShadowRoot = globalThis.ShadowRoot;
+
+  class StubTextNode {
+    constructor(text) {
+      this.nodeType = 3;
+      this.nodeValue = text;
+      this.parentNode = null;
+    }
+  }
+
+  class StubElement {
+    constructor(tagName = 'div', attrs = {}) {
+      this.nodeType = 1;
+      this.tagName = tagName.toUpperCase();
+      this.id = attrs.id ?? '';
+      this._attrs = attrs;
+      this._display = attrs.display ?? 'block';
+      this._visibility = attrs.visibility ?? 'visible';
+      this._width = attrs.width ?? 140;
+      this._height = attrs.height ?? 32;
+      this.parentNode = null;
+      this.parentElement = null;
+      this.childNodes = [];
+      this.children = [];
+      this.shadowRoot = null;
+      this.isConnected = true;
+      this.inert = Boolean(attrs.inert);
+      this.ownerDocument = null;
+      if (attrs.text) {
+        this.append(new StubTextNode(attrs.text));
+      }
+    }
+    get textContent() {
+      return this.childNodes
+        .map((n) => (n.nodeType === 3 ? n.nodeValue : n.textContent))
+        .join('');
+    }
+    getAttribute(name) {
+      return this._attrs[name] ?? null;
+    }
+    hasAttribute(name) {
+      return name in this._attrs || (name === 'inert' && this.inert);
+    }
+    getClientRects() {
+      if (this._display === 'none') return [];
+      return [{ width: this._width, height: this._height }];
+    }
+    getRootNode() {
+      let cur = this;
+      while (cur.parentNode) cur = cur.parentNode;
+      return cur;
+    }
+    append(...kids) {
+      for (const kid of kids) {
+        if (typeof kid === 'string') {
+          const textNode = new StubTextNode(kid);
+          textNode.parentNode = this;
+          this.childNodes.push(textNode);
+          continue;
+        }
+        kid.parentNode = this;
+        if (kid instanceof StubElement) {
+          kid.parentElement = this instanceof StubShadowRoot ? null : this;
+          this.children.push(kid);
+        }
+        this.childNodes.push(kid);
+      }
+      return this;
+    }
+    querySelectorAll(selector) {
+      const out = [];
+      const walk = (node) => {
+        for (const child of node.children ?? []) {
+          const isButtonQuery = selector.includes('button');
+          if (
+            selector === '*' ||
+            (selector === 'form' && child.tagName === 'FORM') ||
+            (!isButtonQuery &&
+              selector.includes('input') &&
+              child instanceof StubHTMLInputElement) ||
+            (selector.includes('textarea') &&
+              child instanceof StubHTMLTextAreaElement) ||
+            (isButtonQuery &&
+              (child instanceof StubHTMLButtonElement ||
+                child.getAttribute('role') === 'button' ||
+                (child instanceof StubHTMLInputElement &&
+                  (child.type === 'submit' || child.type === 'button'))))
+          ) {
+            out.push(child);
+          }
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+  class StubShadowRoot extends StubElement {
+    constructor(host) {
+      super('div');
+      this.host = host;
+    }
+  }
+  class StubHTMLElement extends StubElement {}
+  class StubHTMLButtonElement extends StubHTMLElement {
+    constructor(attrs = {}) {
+      super('button', attrs);
+      this.type = attrs.type ?? 'submit';
+      this.value = attrs.value ?? '';
+    }
+  }
+  class StubHTMLInputElement extends StubHTMLElement {
+    constructor(attrs = {}) {
+      super('input', attrs);
+      this.type = attrs.type ?? 'text';
+      this.inputMode = attrs.inputMode ?? '';
+      this.readOnly = false;
+      this.disabled = Boolean(attrs.disabled);
+      this.maxLength = attrs.maxLength ?? -1;
+      this.labels = attrs.labels ?? null;
+      this._value = attrs.value ?? '';
+      this.form = attrs.form ?? null;
+    }
+    get value() {
+      return this._value;
+    }
+    set value(v) {
+      this._value = v;
+    }
+    dispatchEvent() {
+      return true;
+    }
+  }
+  class StubHTMLTextAreaElement extends StubHTMLElement {}
+
+  globalThis.Element = StubElement;
+  globalThis.HTMLElement = StubHTMLElement;
+  globalThis.HTMLInputElement = StubHTMLInputElement;
+  globalThis.HTMLButtonElement = StubHTMLButtonElement;
+  globalThis.HTMLTextAreaElement = StubHTMLTextAreaElement;
+  globalThis.ShadowRoot = StubShadowRoot;
+
+  const makeDoc = (body, active = null) => {
+    const html = new StubElement('html');
+    html.append(body);
+    const byId = new Map();
+    const doc = {
+      documentElement: html,
+      body,
+      activeElement: active,
+      defaultView: {
+        getComputedStyle: (el) => ({
+          display: el?._display ?? 'block',
+          visibility: el?._visibility ?? 'visible',
+        }),
+        InputEvent: class {
+          constructor(type) {
+            this.type = type;
+          }
+        },
+        Event: class {
+          constructor(type) {
+            this.type = type;
+          }
+        },
+      },
+      getElementById: (id) => byId.get(id) ?? null,
+      querySelectorAll: (sel) => html.querySelectorAll(sel),
+    };
+    const bind = (node) => {
+      node.ownerDocument = doc;
+      if (node.id) byId.set(node.id, node);
+      if (node.shadowRoot) bind(node.shadowRoot);
+      for (const child of node.children ?? []) bind(child);
+    };
+    bind(html);
+    return doc;
+  };
+
+  try {
+    // 1. Amazon-style "2-Step Verification with authenticator app" prompt
+    const bodyAmazon = new StubElement('body');
+    const cardAmazon = new StubElement('div');
+    const formAmazon = new StubElement('form');
+    const amazonInput = new StubHTMLInputElement({
+      id: 'auth-mfa-otpcode',
+      name: 'otpCode',
+      autocomplete: 'one-time-code',
+      form: formAmazon,
+    });
+    const checkboxLabel = new StubElement('label');
+    checkboxLabel.append(
+      new StubHTMLInputElement({ type: 'checkbox' }),
+      " Don't ask for codes on this device",
+    );
+    formAmazon.append(
+      new StubElement('p', {
+        text: 'Enter the code from your authenticator app.',
+      }),
+      amazonInput,
+      checkboxLabel,
+      new StubHTMLButtonElement({ text: 'Verify' }),
+      new StubElement('div', { text: 'or' }),
+      new StubHTMLButtonElement({
+        type: 'button',
+        text: 'Send code to +1 ***-***-88',
+      }),
+      new StubElement('a', { text: 'Sign in another way ›' }),
+    );
+    cardAmazon.append(
+      new StubElement('h1', {
+        text: '2-Step Verification with authenticator app',
+      }),
+      new StubElement('p', { text: 'Email: hello@example.com' }),
+      formAmazon,
+    );
+    bodyAmazon.append(cardAmazon);
+    const docAmazon = makeDoc(bodyAmazon, amazonInput);
+    assert.equal(hasOtpField(docAmazon), false);
+    assert.deepEqual(findOtpAnchorElements(docAmazon), []);
+    assert.equal(fillOtp(docAmazon, '482913', { autoSubmit: false }).filled, false);
+    assert.equal(amazonInput.value, '');
+
+    // 2. Authenticator app heading outside <form> + inline <strong> formatting
+    const bodyHeading = new StubElement('body');
+    const cardHeading = new StubElement('div');
+    const formHeading = new StubElement('form');
+    const headingInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: formHeading,
+    });
+    const inlineP = new StubElement('p');
+    inlineP.append(
+      'Enter the 6-digit code from your ',
+      new StubElement('strong', { text: 'authenticator app' }),
+      '.',
+    );
+    formHeading.append(headingInput);
+    cardHeading.append(inlineP, formHeading);
+    bodyHeading.append(cardHeading);
+    assert.equal(hasOtpField(makeDoc(bodyHeading, headingInput)), false);
+
+    // 3. 6-box multi-digit TOTP group rejected by surrounding prompt
+    const bodyTotpBoxes = new StubElement('body');
+    const cardTotpBoxes = new StubElement('div');
+    const rowTotpBoxes = new StubElement('div');
+    const totpBoxes = Array.from({ length: 6 }, () =>
+      new StubHTMLInputElement({
+        maxLength: 1,
+        inputMode: 'numeric',
+        width: 44,
+      }),
+    );
+    rowTotpBoxes.append(...totpBoxes);
+    cardTotpBoxes.append(
+      new StubElement('h2', {
+        text: 'Enter the 6-digit code from your authenticator app',
+      }),
+      rowTotpBoxes,
+    );
+    bodyTotpBoxes.append(cardTotpBoxes);
+    const docTotpBoxes = makeDoc(bodyTotpBoxes, totpBoxes[0]);
+    assert.equal(hasOtpField(docTotpBoxes), false);
+    assert.deepEqual(findOtpAnchorElements(docTotpBoxes), []);
+    assert.equal(fillOtp(docTotpBoxes, '482913', { autoSubmit: false }).filled, false);
+
+    // 4. Input-level TOTP attributes & aria-describedby override autocomplete="one-time-code"
+    for (const attrs of [
+      { name: 'totpCode', autocomplete: 'one-time-code' },
+      { 'aria-label': 'Google Authenticator code', autocomplete: 'one-time-code' },
+      { id: 'authy-code', autocomplete: 'one-time-code' },
+    ]) {
+      const b = new StubElement('body');
+      const inp = new StubHTMLInputElement(attrs);
+      b.append(inp);
+      assert.equal(
+        hasOtpField(makeDoc(b, inp)),
+        false,
+        `must reject ${JSON.stringify(attrs)}`,
+      );
+    }
+    const bodyDesc = new StubElement('body');
+    const descNode = new StubElement('p', {
+      id: 'otp-help',
+      text: 'Open your authentication app to view your code.',
+    });
+    const descInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      'aria-describedby': 'otp-help',
+    });
+    bodyDesc.append(descInput, descNode);
+    assert.equal(hasOtpField(makeDoc(bodyDesc, descInput)), false);
+
+    // 5. SMS screen with "Use your authenticator app instead" button & link is STILL fillable
+    const bodySmsFallback = new StubElement('body');
+    const cardSmsFallback = new StubElement('div');
+    const formSmsFallback = new StubElement('form');
+    const smsInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: formSmsFallback,
+    });
+    formSmsFallback.append(
+      new StubElement('p', { text: 'Enter the code sent to +1 ***-***-88.' }),
+      smsInput,
+      new StubHTMLButtonElement({ text: 'Verify' }),
+      new StubHTMLButtonElement({
+        type: 'button',
+        text: 'Use your authenticator app instead',
+      }),
+      new StubElement('a', {
+        text: 'Or enter a code from your authenticator app',
+      }),
+    );
+    cardSmsFallback.append(
+      new StubElement('h1', { text: '2-Step Verification' }),
+      formSmsFallback,
+    );
+    bodySmsFallback.append(cardSmsFallback);
+    const docSmsFallback = makeDoc(bodySmsFallback, smsInput);
+    assert.equal(hasOtpField(docSmsFallback), true);
+    assert.equal(
+      fillOtp(docSmsFallback, '482913', { autoSubmit: false }).filled,
+      true,
+    );
+    assert.equal(smsInput.value, '482913');
+
+    // 6. SMS screen with plain-text fallback paragraph is STILL fillable
+    const bodySmsAltP = new StubElement('body');
+    const cardSmsAltP = new StubElement('div');
+    const smsAltInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+    });
+    cardSmsAltP.append(
+      new StubElement('p', { text: 'We sent a 6-digit code to your phone.' }),
+      smsAltInput,
+      new StubElement('p', { text: 'Or use your authenticator app instead.' }),
+    );
+    bodySmsAltP.append(cardSmsAltP);
+    assert.equal(hasOtpField(makeDoc(bodySmsAltP, smsAltInput)), true);
+
+    // 7. Dual-channel single prompt ("email, SMS, or authenticator app") is STILL fillable
+    const bodyDual = new StubElement('body');
+    const cardDual = new StubElement('div');
+    const dualInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+    });
+    cardDual.append(
+      new StubElement('p', {
+        text: 'Enter the 6-digit code from your email, SMS, or authenticator app.',
+      }),
+      dualInput,
+    );
+    bodyDual.append(cardDual);
+    const docDual = makeDoc(bodyDual, dualInput);
+    assert.equal(hasOtpField(docDual), true);
+    assert.equal(fillOtp(docDual, '482913', { autoSubmit: false }).filled, true);
+
+    // 8. Hidden authenticator tab panel next to visible SMS panel does NOT block SMS input
+    const bodyTabs = new StubElement('body');
+    const tabsWrap = new StubElement('div');
+    const hiddenTab = new StubElement('div', { display: 'none' });
+    hiddenTab.append(
+      new StubElement('h2', { text: 'Authenticator app' }),
+      new StubElement('p', { text: 'Enter the code from your authenticator app.' }),
+    );
+    const visibleTab = new StubElement('div');
+    const tabSmsInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+    });
+    visibleTab.append(
+      new StubElement('h2', { text: 'Text message' }),
+      tabSmsInput,
+    );
+    tabsWrap.append(hiddenTab, visibleTab);
+    bodyTabs.append(tabsWrap);
+    assert.equal(hasOtpField(makeDoc(bodyTabs, tabSmsInput)), true);
+
+    // 9. Radio-button method picker label ("Authenticator app") does NOT block SMS input
+    const bodyRadio = new StubElement('body');
+    const formRadio = new StubElement('form');
+    const radioLabel = new StubElement('label');
+    radioLabel.append(
+      new StubHTMLInputElement({ type: 'radio', name: 'method' }),
+      ' Authenticator app',
+    );
+    const radioSmsInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: formRadio,
+    });
+    formRadio.append(radioLabel, radioSmsInput);
+    bodyRadio.append(formRadio);
+    assert.equal(hasOtpField(makeDoc(bodyRadio, radioSmsInput)), true);
+
+    // 10. SMS modal (role="dialog") over background page mentioning authenticator app is STILL fillable
+    const bodyModal = new StubElement('body');
+    const bgSection = new StubElement('div');
+    bgSection.append(
+      new StubElement('p', {
+        text: 'Security settings: authenticator app enabled.',
+      }),
+    );
+    const dialog = new StubElement('div', { role: 'dialog' });
+    const modalInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+    });
+    dialog.append(
+      new StubElement('h2', { text: 'Enter verification code' }),
+      modalInput,
+    );
+    bodyModal.append(bgSection, dialog);
+    assert.equal(hasOtpField(makeDoc(bodyModal, modalInput)), true);
+
+    // 11. Sibling <form> mentioning authenticator app does NOT block target SMS <form>
+    const bodyMultiForm = new StubElement('body');
+    const pageWrap = new StubElement('div');
+    const totpForm = new StubElement('form');
+    totpForm.append(
+      new StubElement('p', {
+        text: 'Enter the code from your authenticator app.',
+      }),
+    );
+    const smsForm = new StubElement('form');
+    const targetSmsInput = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+      form: smsForm,
+    });
+    smsForm.append(
+      new StubElement('p', { text: 'Enter your 6-digit code.' }),
+      targetSmsInput,
+    );
+    pageWrap.append(totpForm, smsForm);
+    bodyMultiForm.append(pageWrap);
+    assert.equal(hasOtpField(makeDoc(bodyMultiForm, targetSmsInput)), true);
+  } finally {
+    globalThis.Element = prevElement;
+    globalThis.HTMLElement = prevHtmlElement;
+    globalThis.HTMLInputElement = prevInput;
+    globalThis.HTMLButtonElement = prevButton;
+    globalThis.HTMLTextAreaElement = prevTextarea;
+    globalThis.ShadowRoot = prevShadowRoot;
+  }
+});

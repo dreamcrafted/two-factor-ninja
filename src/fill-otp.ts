@@ -4,11 +4,76 @@ const HARD_REJECT =
   /\b(cvv|cvc|csc|card\s*(?:number|no|num|code|security|cvv|cvc|expir\w*|holder|name)|credit\s+card|debit\s+card|payment\s+card|expir(?:y|ation)\s*(?:date|month|year)?|cc\s+exp|exp\s*(?:date|month|year)|zip(?:\s+code)?|postal(?:\s+code)?|ssn|social\s+security|routing(?:\s+number)?|account\s+number|promo(?:\s+code)?|coupon(?:\s+code)?|discount(?:\s+code)?|referral(?:\s+code)?|voucher(?:\s+code)?|po\s+box)\b/i;
 const CONTACT_REJECT = /\b(phone|mobile|tel(?:ephone)?|email)\b/i;
 const FIELD_HINT =
-  /\b(otp|one[-\s]?time|passcode|verification|verify|2fa|mfa|pin|totp|auth(?:entication)?)\b|\bcode\b/i;
+  /\b(otp|one[-\s]?time|passcode|verification|verify|2fa|mfa|pin|auth(?:entication)?)\b|\bcode\b/i;
 const STRONG_OTP_HINT =
-  /\b(otp|one[-\s]?time|passcode|verification\s+code|security\s+code|login\s+code|sign[-\s]?in\s+code|auth(?:entication)?\s+code|2fa|mfa|totp|sms\s+code|confirm(?:ation)?\s+code)\b/i;
+  /\b(otp|one[-\s]?time|passcode|verification\s+code|security\s+code|login\s+code|sign[-\s]?in\s+code|auth(?:entication)?\s+code|2fa|mfa|sms\s+code|confirm(?:ation)?\s+code)\b/i;
 const DIGIT_BOX_HINT =
-  /\b(digit|char|otp|one[-\s]?time|passcode|verification(?:\s+code)?|security\s+code|2fa|mfa|pin|totp|auth(?:entication)?\s+code)\b|\bcode\b/i;
+  /\b(digit|char|otp|one[-\s]?time|passcode|verification(?:\s+code)?|security\s+code|2fa|mfa|pin|auth(?:entication)?\s+code)\b|\bcode\b/i;
+const AUTHENTICATOR_APP_REJECT =
+  /\b(authenticator\s+(?:app|code|device|token)|authentication\s+app|(?:google|microsoft)\s+authenticator|(?:from|in|open|check)\s+(?:your\s+|an?\s+)?authenticator|authy|duo\s+mobile|totp|time[-\s]?based\s+one[-\s]?time|code\s+generator)\b/i;
+const DELIVERED_CHANNEL_HINT =
+  /\b(sms|text\s+message|e-?mail|inbox|phone\s+number|mobile\s+number|sent\s+(?:to|via))\b/i;
+const ACTIVE_DELIVERED_PROMPT =
+  /\b(?:(?:we(?:'ve|\s+have)?\s+)?sent\s+(?:a\s+|an\s+|your\s+)?(?:[\w-]+\s+){0,3}(?:code|otp|passcode|pin)\s+(?:to|via)|(?:code|otp|passcode|pin)\s+(?:was\s+|has\s+been\s+)?sent\s+(?:to|via)|enter\s+(?:the\s+|your\s+)?(?:[\w-]+\s+){0,3}(?:code|otp|passcode|pin)\s+(?:we\s+)?sent\s+(?:to|via)|check\s+your\s+(?:e-?mail|inbox|text\s+messages?|sms)|sms\s+(?:verification\s+)?code|e-?mail\s+(?:verification\s+)?code)\b/i;
+const ALTERNATIVE_METHOD_HINT =
+  /^(?:or|alternatively)\b|\b(?:instead|another\s+way|other\s+way|different\s+(?:method|way)|prefer\s+to\s+use|switch\s+to)\b/i;
+const PROMPT_SKIP_TAGS = new Set([
+  'SCRIPT',
+  'STYLE',
+  'NOSCRIPT',
+  'TEMPLATE',
+  'SVG',
+  'MATH',
+  'IFRAME',
+  'BUTTON',
+  'A',
+  'SELECT',
+  'OPTION',
+  'OPTGROUP',
+  'INPUT',
+  'TEXTAREA',
+  'NAV',
+  'FOOTER',
+  'ASIDE',
+]);
+const PROMPT_SKIP_ROLES = new Set([
+  'button',
+  'link',
+  'tab',
+  'menuitem',
+  'option',
+  'radio',
+  'switch',
+  'navigation',
+]);
+const PROMPT_INLINE_TAGS = new Set([
+  'SPAN',
+  'STRONG',
+  'B',
+  'EM',
+  'I',
+  'SMALL',
+  'MARK',
+  'CODE',
+  'KBD',
+  'SAMP',
+  'SUB',
+  'SUP',
+  'ABBR',
+  'CITE',
+  'Q',
+  'TIME',
+  'DATA',
+  'BDI',
+  'BDO',
+  'WBR',
+  'U',
+  'S',
+  'DEL',
+  'INS',
+  'FONT',
+]);
+const MAX_CONTEXT_CHARS = 1500;
 const SUBMIT_REJECT_LABEL =
   /\b(re-?send|send\s+(?:again|a?\s*new\s+code)|new\s+code|request\s+(?:a?\s*new\s+code|again)|another\s+way|other\s+way|different\s+(?:method|way)|use\s+backup|switch\s+method|cancel|back|close|dismiss|skip|log\s*out|sign\s*out|help|need\s+help|trouble)\b/i;
 const CTA_CONFIRM_LABEL =
@@ -191,7 +256,300 @@ function isElementDisabled(element: HTMLElement): boolean {
   return false;
 }
 
+function elementTagName(element: Element): string {
+  const raw = (element as { tagName?: unknown }).tagName;
+  return typeof raw === 'string' ? raw.toUpperCase() : '';
+}
+
+function isPromptElementHidden(element: Element): boolean {
+  if (element.getAttribute('aria-hidden') === 'true') return true;
+  if (
+    typeof (element as { hasAttribute?: unknown }).hasAttribute ===
+      'function' &&
+    element.hasAttribute('hidden')
+  ) {
+    return true;
+  }
+  if (isInert(element)) return true;
+  const view = (element as { ownerDocument?: Document | null }).ownerDocument
+    ?.defaultView;
+  let display = '';
+  if (view && typeof view.getComputedStyle === 'function') {
+    const style = view.getComputedStyle(element);
+    display = style.display;
+    if (
+      display === 'none' ||
+      style.visibility === 'hidden' ||
+      style.visibility === 'collapse'
+    ) {
+      return true;
+    }
+  }
+  if (
+    display !== 'contents' &&
+    typeof (element as { getClientRects?: unknown }).getClientRects ===
+      'function'
+  ) {
+    const rects = Array.from(element.getClientRects());
+    if (rects.every((rect) => rect.width <= 0 || rect.height <= 0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isChoiceControlLabel(element: Element, target: OtpField): boolean {
+  if (elementTagName(element) !== 'LABEL') return false;
+  const control = (element as { control?: unknown }).control;
+  if (control instanceof HTMLInputElement && control !== target) {
+    const type = control.type.toLowerCase();
+    if (type === 'radio' || type === 'checkbox') return true;
+  }
+  const forId = element.getAttribute('for');
+  if (forId) {
+    const linked = elementByIdInRoot(element, forId);
+    if (linked instanceof HTMLInputElement && linked !== target) {
+      const type = linked.type.toLowerCase();
+      if (type === 'radio' || type === 'checkbox') return true;
+    }
+  }
+  if (
+    typeof (element as { querySelectorAll?: unknown }).querySelectorAll ===
+    'function'
+  ) {
+    for (const candidate of element.querySelectorAll('input')) {
+      if (candidate instanceof HTMLInputElement && candidate !== target) {
+        const type = candidate.type.toLowerCase();
+        if (type === 'radio' || type === 'checkbox') return true;
+      }
+    }
+  }
+  return false;
+}
+
+function shouldSkipPromptElement(element: Element, target: OtpField): boolean {
+  if (element === target) return true;
+  if (
+    (typeof HTMLButtonElement !== 'undefined' &&
+      element instanceof HTMLButtonElement) ||
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement
+  ) {
+    return true;
+  }
+  const tag = elementTagName(element);
+  if (PROMPT_SKIP_TAGS.has(tag)) return true;
+  const role = (element.getAttribute('role') ?? '').trim().toLowerCase();
+  if (PROMPT_SKIP_ROLES.has(role)) return true;
+  if (isPromptElementHidden(element)) return true;
+  if (isChoiceControlLabel(element, target)) return true;
+  return false;
+}
+
+function collectInlineText(
+  element: Element,
+  target: OtpField,
+  out: string[],
+  budget: { chars: number },
+  depth = 0,
+): void {
+  if (budget.chars <= 0 || depth > 8) return;
+  if (shouldSkipPromptElement(element, target)) return;
+  const shadow = (element as { shadowRoot?: ShadowRoot | null }).shadowRoot;
+  const container = shadow ?? element;
+  const childNodes = (container as { childNodes?: ArrayLike<Node> }).childNodes;
+  if (childNodes && childNodes.length > 0) {
+    for (const child of Array.from(childNodes)) {
+      if (budget.chars <= 0) break;
+      if (child.nodeType === 3) {
+        const txt = (child.nodeValue ?? '').trim();
+        if (txt) {
+          out.push(txt);
+          budget.chars -= txt.length;
+        }
+      } else if (child instanceof Element) {
+        collectInlineText(child, target, out, budget, depth + 1);
+      }
+    }
+    return;
+  }
+  const children = (container as { children?: ArrayLike<Element> }).children;
+  if (children && children.length > 0) {
+    for (const child of Array.from(children)) {
+      if (budget.chars <= 0) break;
+      collectInlineText(child, target, out, budget, depth + 1);
+    }
+    return;
+  }
+  const txt = (element.textContent || '').replace(/\s+/g, ' ').trim();
+  if (txt) {
+    out.push(txt);
+    budget.chars -= txt.length;
+  }
+}
+
+function collectPromptSegments(
+  element: Element,
+  target: OtpField,
+  segments: string[],
+  budget: { chars: number },
+  depth = 0,
+): void {
+  if (budget.chars <= 0 || depth > 12) return;
+  if (shouldSkipPromptElement(element, target)) return;
+  const shadow = (element as { shadowRoot?: ShadowRoot | null }).shadowRoot;
+  const container = shadow ?? element;
+  const childNodes = (container as { childNodes?: ArrayLike<Node> }).childNodes;
+  if (childNodes && childNodes.length > 0) {
+    const inlineParts: string[] = [];
+    const flush = (): void => {
+      if (inlineParts.length === 0) return;
+      const joined = inlineParts.join(' ').replace(/\s+/g, ' ').trim();
+      inlineParts.length = 0;
+      if (joined) segments.push(joined);
+    };
+    for (const child of Array.from(childNodes)) {
+      if (budget.chars <= 0) break;
+      if (child.nodeType === 3) {
+        const txt = (child.nodeValue ?? '').trim();
+        if (txt) {
+          inlineParts.push(txt);
+          budget.chars -= txt.length;
+        }
+      } else if (child instanceof Element) {
+        if (shouldSkipPromptElement(child, target)) continue;
+        const tag = elementTagName(child);
+        if (PROMPT_INLINE_TAGS.has(tag)) {
+          collectInlineText(child, target, inlineParts, budget, depth + 1);
+        } else {
+          flush();
+          collectPromptSegments(child, target, segments, budget, depth + 1);
+        }
+      }
+    }
+    flush();
+    return;
+  }
+  const children = (container as { children?: ArrayLike<Element> }).children;
+  if (children && children.length > 0) {
+    for (const child of Array.from(children)) {
+      if (budget.chars <= 0) break;
+      collectPromptSegments(child, target, segments, budget, depth + 1);
+    }
+    return;
+  }
+  const txt = (element.textContent || '').replace(/\s+/g, ' ').trim();
+  if (txt) {
+    segments.push(txt);
+    budget.chars -= txt.length;
+  }
+}
+
+function isAuthenticatorAppPromptSegment(segment: string): boolean {
+  const normalized = normalizeFieldTokens(segment);
+  if (!AUTHENTICATOR_APP_REJECT.test(normalized)) return false;
+  if (DELIVERED_CHANNEL_HINT.test(normalized)) return false;
+  if (ALTERNATIVE_METHOD_HINT.test(normalized)) return false;
+  return true;
+}
+
+function describedByTexts(element: OtpField): string[] {
+  const out: string[] = [];
+  const describedBy = element.getAttribute('aria-describedby');
+  if (!describedBy) return out;
+  for (const id of describedBy.split(/\s+/)) {
+    if (!id) continue;
+    const node = elementByIdInRoot(element, id);
+    if (!node || isPromptElementHidden(node)) continue;
+    const text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text) out.push(text);
+  }
+  return out;
+}
+
+function isAuthenticatorAppFieldText(element: OtpField): boolean {
+  const text = fieldText(element);
+  if (isAuthenticatorAppPromptSegment(text)) return true;
+  for (const desc of describedByTexts(element)) {
+    if (isAuthenticatorAppPromptSegment(desc)) return true;
+  }
+  return false;
+}
+
+function isDialogScope(element: Element): boolean {
+  if (elementTagName(element) === 'DIALOG') return true;
+  const role = (element.getAttribute('role') ?? '').trim().toLowerCase();
+  return role === 'dialog' || role === 'alertdialog';
+}
+
+function countVisibleForms(scope: Element): number {
+  if (
+    typeof (scope as { querySelectorAll?: unknown }).querySelectorAll !==
+    'function'
+  ) {
+    return 0;
+  }
+  let count = 0;
+  for (const el of scope.querySelectorAll('form')) {
+    if (!isPromptElementHidden(el)) {
+      count += 1;
+      if (count > 1) return count;
+    }
+  }
+  return count;
+}
+
+function hasAuthenticatorAppContext(element: OtpField): boolean {
+  const doc = element.ownerDocument;
+  const scopes: Element[] = [];
+  const form = (element as { form?: unknown }).form;
+  if (typeof Element !== 'undefined' && form instanceof Element) {
+    scopes.push(form);
+  }
+  for (const scope of ancestorScopes(element, 6)) {
+    if (typeof Element !== 'undefined' && scope instanceof Element) {
+      if (!scopes.includes(scope)) scopes.push(scope);
+    }
+  }
+
+  for (const scope of scopes) {
+    if (scope === doc.documentElement) break;
+    if (scope !== form && countVisibleForms(scope) > 1) break;
+
+    const budget = { chars: MAX_CONTEXT_CHARS };
+    const segments: string[] = [];
+    collectPromptSegments(scope, element, segments, budget);
+    const exceededBudget = budget.chars <= 0;
+
+    if (scope === doc.body && exceededBudget) break;
+
+    let hasDeliveredPrompt = false;
+    let hasAuthenticatorPrompt = false;
+    for (const segment of segments) {
+      const normalized = normalizeFieldTokens(segment);
+      if (ACTIVE_DELIVERED_PROMPT.test(normalized)) {
+        hasDeliveredPrompt = true;
+      }
+      if (isAuthenticatorAppPromptSegment(segment)) {
+        hasAuthenticatorPrompt = true;
+      }
+    }
+    if (scope !== doc.body) {
+      const labelText = containerText(scope);
+      if (labelText && isAuthenticatorAppPromptSegment(labelText)) {
+        hasAuthenticatorPrompt = true;
+      }
+    }
+
+    if (hasDeliveredPrompt) return false;
+    if (hasAuthenticatorPrompt) return true;
+    if (isDialogScope(scope) || exceededBudget) break;
+  }
+  return false;
+}
+
 function isRejected(element: OtpField): boolean {
+  if (isAuthenticatorAppFieldText(element)) return true;
   if (isOneTime(element)) return false;
   const text = fieldText(element);
   if (HARD_REJECT.test(text)) return true;
@@ -269,17 +627,26 @@ function isWholeField(
     }
     if (!isAllowedPasswordOtp(element, text, false)) return false;
   }
-  if (isOneTime(element)) return true;
-  const strongHint = STRONG_OTP_HINT.test(text);
-  const hinted = FIELD_HINT.test(text);
-  const maxLen = element.maxLength;
-  const notTooShort = maxLen < 0 || maxLen >= 4;
-  if (strongHint && notTooShort) return true;
-  if (isFocused && hinted && notTooShort) return true;
-  const shortStrict = maxLen >= 4 && maxLen <= 8;
-  const shortHinted = maxLen >= 4 && maxLen <= 10;
-  const numeric = element instanceof HTMLInputElement && isNumeric(element);
-  return (hinted && (shortHinted || numeric)) || (shortStrict && numeric);
+  let matched = isOneTime(element);
+  if (!matched) {
+    const strongHint = STRONG_OTP_HINT.test(text);
+    const hinted = FIELD_HINT.test(text);
+    const maxLen = element.maxLength;
+    const notTooShort = maxLen < 0 || maxLen >= 4;
+    if (strongHint && notTooShort) {
+      matched = true;
+    } else if (isFocused && hinted && notTooShort) {
+      matched = true;
+    } else {
+      const shortStrict = maxLen >= 4 && maxLen <= 8;
+      const shortHinted = maxLen >= 4 && maxLen <= 10;
+      const numeric = element instanceof HTMLInputElement && isNumeric(element);
+      matched =
+        (hinted && (shortHinted || numeric)) || (shortStrict && numeric);
+    }
+  }
+  if (!matched) return false;
+  return !hasAuthenticatorAppContext(element);
 }
 
 function isCompactWidth(element: HTMLInputElement): boolean {
@@ -348,7 +715,7 @@ function parentContainer(node: Node | null): ParentNode | null {
   return null;
 }
 
-function ancestorScopes(input: HTMLInputElement, maxDepth = 5): ParentNode[] {
+function ancestorScopes(input: OtpField, maxDepth = 5): ParentNode[] {
   const scopes: ParentNode[] = [];
   let current: Node | null = input;
   for (let depth = 0; depth < maxDepth; depth += 1) {
@@ -391,7 +758,7 @@ function digitGroup(
         isDigitBox(candidate, allowNumberType),
       );
       if (boxes.length >= 4 && boxes.length <= 8 && boxes.includes(input)) {
-        return boxes;
+        return hasAuthenticatorAppContext(input) ? null : boxes;
       }
     }
   }
@@ -430,7 +797,7 @@ function digitGroup(
         .slice(1)
         .every((candidate) => isDigitBox(candidate, allowNumberType));
     if (isPasteFriendly) {
-      return visibleInputs;
+      return hasAuthenticatorAppContext(input) ? null : visibleInputs;
     }
 
     // Otherwise EVERY box in a loose digit group must be single-char or compact-width.
@@ -455,11 +822,13 @@ function digitGroup(
     );
     if (hasNumberType) {
       // Compact type="number" groups (e.g. cart quantities) require an explicit OTP/PIN cue.
-      if (hasExplicitHint) return visibleInputs;
+      if (hasExplicitHint) {
+        return hasAuthenticatorAppContext(input) ? null : visibleInputs;
+      }
       continue;
     }
     if (hasExplicitHint) {
-      return visibleInputs;
+      return hasAuthenticatorAppContext(input) ? null : visibleInputs;
     }
   }
   return null;
