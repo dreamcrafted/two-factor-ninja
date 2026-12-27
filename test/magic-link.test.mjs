@@ -14,6 +14,7 @@ import {
   shannonEntropy,
   submitMagicLinkPage,
 } from '../dist-test/magic-link.mjs';
+import { withDomStubs } from './helpers/dom-stub.mjs';
 
 test('isSafeMagicLink enforces https without credentials', () => {
   assert.equal(isSafeMagicLink('https://app.example.com/auth?t=abc'), true);
@@ -75,91 +76,62 @@ test('extractMagicLink falls back to plain-text URLs with auth intent', () => {
 });
 
 test('submitMagicLinkPage clicks a unique confirmation control and refuses ambiguous or password pages', () => {
-  const prevHtmlElement = globalThis.HTMLElement;
-  class StubHTMLElement {
-    constructor(label, { type = '', disabled = false, visible = true } = {}) {
-      this.textContent = label;
-      this.innerText = label;
-      this.type = type;
-      this.disabled = disabled;
-      this._visible = visible;
-      this.clickedCount = 0;
-      this.shadowRoot = null;
-      this.ownerDocument = null;
-    }
-    hasAttribute(name) {
-      return name === 'disabled' && this.disabled;
-    }
-    getAttribute() {
-      return '';
-    }
-    getClientRects() {
-      return this._visible ? [{ width: 100, height: 40 }] : [];
-    }
-    click() {
-      this.clickedCount += 1;
-    }
-  }
-  globalThis.HTMLElement = StubHTMLElement;
+  withDomStubs(
+    ({ StubElement, StubHTMLButtonElement, StubHTMLInputElement, makeDoc }) => {
+      const confirmBtn = new StubHTMLButtonElement({
+        textContent: 'Confirm sign in',
+      });
+      const cancelBtn = new StubHTMLButtonElement({ textContent: 'Cancel' });
+      const root1 = new StubElement();
+      root1.append(cancelBtn, confirmBtn);
 
-  try {
-    const view = {
-      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
-    };
-    const confirmBtn = new StubHTMLElement('Confirm sign in');
-    const cancelBtn = new StubHTMLElement('Cancel');
-    const makeDoc = (buttons, passwords = []) => {
-      const doc = {
-        defaultView: view,
-        querySelectorAll(selector) {
-          if (selector === 'input[type="password"]') return passwords;
-          if (selector.includes('button')) return buttons;
-          return [];
-        },
-      };
-      for (const el of [...buttons, ...passwords]) el.ownerDocument = doc;
-      return doc;
-    };
+      const res = submitMagicLinkPage(makeDoc(root1));
+      assert.deepEqual(res, { clicked: true, label: 'Confirm sign in' });
+      assert.equal(confirmBtn.clickedCount, 1);
+      assert.equal(cancelBtn.clickedCount, 0);
 
-    const res = submitMagicLinkPage(makeDoc([cancelBtn, confirmBtn]));
-    assert.deepEqual(res, { clicked: true, label: 'Confirm sign in' });
-    assert.equal(confirmBtn.clickedCount, 1);
-    assert.equal(cancelBtn.clickedCount, 0);
+      const btnA = new StubHTMLButtonElement({ textContent: 'Sign in' });
+      const btnB = new StubHTMLButtonElement({ textContent: 'Continue' });
+      const root2 = new StubElement();
+      root2.append(btnA, btnB);
+      assert.equal(submitMagicLinkPage(makeDoc(root2)).clicked, false);
+      assert.equal(btnA.clickedCount, 0);
 
-    // Refuses ambiguous two-confirm page
-    const btnA = new StubHTMLElement('Sign in');
-    const btnB = new StubHTMLElement('Continue');
-    assert.equal(submitMagicLinkPage(makeDoc([btnA, btnB])).clicked, false);
-    assert.equal(btnA.clickedCount, 0);
-
-    // Refuses when password field is visible
-    const pw = new StubHTMLElement('', { type: 'password' });
-    const btnC = new StubHTMLElement('Sign in');
-    assert.equal(submitMagicLinkPage(makeDoc([btnC], [pw])).clicked, false);
-    assert.equal(btnC.clickedCount, 0);
-  } finally {
-    globalThis.HTMLElement = prevHtmlElement;
-  }
+      const pw = new StubHTMLInputElement({ type: 'password' });
+      const btnC = new StubHTMLButtonElement({ textContent: 'Sign in' });
+      const root3 = new StubElement();
+      root3.append(pw, btnC);
+      assert.equal(submitMagicLinkPage(makeDoc(root3)).clicked, false);
+      assert.equal(btnC.clickedCount, 0);
+    },
+  );
 });
 
 test('extractMagicLink supports domains containing x.com, query params with settings, ranking, and linear HTML scanning', () => {
   assert.equal(
-    extractMagicLink('Sign in: https://www.dropbox.com/login/magic?token=abc123456'),
+    extractMagicLink(
+      'Sign in: https://www.dropbox.com/login/magic?token=abc123456',
+    ),
     'https://www.dropbox.com/login/magic?token=abc123456',
   );
   assert.equal(
-    extractMagicLink('Sign in: https://www.netflix.com/login?nftoken=abc123456'),
+    extractMagicLink(
+      'Sign in: https://www.netflix.com/login?nftoken=abc123456',
+    ),
     'https://www.netflix.com/login?nftoken=abc123456',
   );
   assert.equal(
-    extractMagicLink('Sign in: https://dashboard.brex.com/auth/magic?token=abc123456'),
+    extractMagicLink(
+      'Sign in: https://dashboard.brex.com/auth/magic?token=abc123456',
+    ),
     'https://dashboard.brex.com/auth/magic?token=abc123456',
   );
   assert.equal(
-    extractMagicLink('Sign in: https://auth.acme.com/magic?token=abc123456&next=/settings'),
+    extractMagicLink(
+      'Sign in: https://auth.acme.com/magic?token=abc123456&next=/settings',
+    ),
     'https://auth.acme.com/magic?token=abc123456&next=/settings',
   );
-  // Logo link near auth text must not beat the real magic link.
   const logoAndMagic =
     '<a href="https://acme.example/">Acme</a><p>Click below to sign in to Acme:</p>' +
     '<a href="https://auth.acme.example/magic?token=REALTOKEN12345">Sign in</a>';
@@ -167,16 +139,17 @@ test('extractMagicLink supports domains containing x.com, query params with sett
     extractMagicLink('', logoAndMagic),
     'https://auth.acme.example/magic?token=REALTOKEN12345',
   );
-  // Must parse href rather than data-href and preserve trailing dot in quoted HTML href.
   const dataHrefHtml =
     '<a href="https://auth.acme.example/magic?token=eyJabc.def." data-href="https://tracker.example/auth?token=WRONG12345">Sign in</a>';
   assert.equal(
     extractMagicLink('', dataHrefHtml),
     'https://auth.acme.example/magic?token=eyJabc.def.',
   );
-  // Unclosed anchors must run in linear time without freezing.
   const start = Date.now();
-  assert.equal(extractMagicLink('', '<a href="https://a">'.repeat(20_000)), null);
+  assert.equal(
+    extractMagicLink('', '<a href="https://a">'.repeat(20_000)),
+    null,
+  );
   assert.ok(Date.now() - start < 500);
 });
 
@@ -186,91 +159,68 @@ test('isMagicLinkWaitText and hasMagicLinkWaitPrompt recognize email magic-link 
     true,
   );
   assert.equal(
-    isMagicLinkWaitText('Check your inbox! We emailed you a magic link to sign in.'),
+    isMagicLinkWaitText(
+      'Check your inbox! We emailed you a magic link to sign in.',
+    ),
     true,
   );
   assert.equal(
-    isMagicLinkWaitText('Check your email. Click the sign-in link we sent to alice@acme.com.'),
+    isMagicLinkWaitText(
+      'Check your email. Click the sign-in link we sent to alice@acme.com.',
+    ),
     true,
   );
   assert.equal(
-    isMagicLinkWaitText('A temporary login link has been sent to your email address.'),
+    isMagicLinkWaitText(
+      'A temporary login link has been sent to your email address.',
+    ),
     true,
   );
+  assert.equal(isMagicLinkWaitText('Send me a magic link'), false);
+  assert.equal(isMagicLinkWaitText('Sign in with email or password'), false);
   assert.equal(
-    isMagicLinkWaitText('Send me a magic link'),
-    false,
-  );
-  assert.equal(
-    isMagicLinkWaitText('Sign in with email or password'),
-    false,
-  );
-  assert.equal(
-    isMagicLinkWaitText('Check your email preferences to manage weekly digest links.'),
+    isMagicLinkWaitText(
+      'Check your email preferences to manage weekly digest links.',
+    ),
     false,
   );
 
-  const prevHtmlElement = globalThis.HTMLElement;
-  class StubHTMLElement {
-    constructor(text, visible = true) {
-      this.textContent = text;
-      this.disabled = false;
-      this._visible = visible;
-    }
-    getAttribute() {
-      return null;
-    }
-    hasAttribute() {
-      return false;
-    }
-    getClientRects() {
-      return this._visible ? [{ width: 200, height: 24 }] : [];
-    }
-  }
-  globalThis.HTMLElement = StubHTMLElement;
-  try {
-    const makeDoc = (blocks, passwords = []) => {
-      const doc = {
-        defaultView: {
-          getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
-        },
-        querySelectorAll(selector) {
-          if (selector.includes('password')) return passwords;
-          return blocks;
-        },
-      };
-      for (const el of [...blocks, ...passwords]) el.ownerDocument = doc;
-      return doc;
-    };
-
+  withDomStubs(({ StubHTMLElement, makeQueryDoc }) => {
+    const blocks = [
+      new StubHTMLElement({
+        textContent: 'Check your email',
+        width: 200,
+        height: 24,
+      }),
+      new StubHTMLElement({
+        textContent: 'We sent a sign-in link to you@example.com.',
+        width: 200,
+        height: 24,
+      }),
+    ];
     assert.equal(
       hasMagicLinkWaitPrompt(
-        makeDoc([
-          new StubHTMLElement('Check your email'),
-          new StubHTMLElement('We sent a sign-in link to you@example.com.'),
-        ]),
+        makeQueryDoc(
+          (selector) => (selector.includes('password') ? [] : blocks),
+          blocks,
+        ),
       ),
       true,
     );
-    // Password login screen is NOT a waiting screen.
+    const pw = new StubHTMLElement({ width: 200, height: 24 });
     assert.equal(
       hasMagicLinkWaitPrompt(
-        makeDoc(
-          [
-            new StubHTMLElement('Check your email'),
-            new StubHTMLElement('We sent a sign-in link to you@example.com.'),
-          ],
-          [new StubHTMLElement('')],
+        makeQueryDoc(
+          (selector) => (selector.includes('password') ? [pw] : blocks),
+          [...blocks, pw],
         ),
       ),
       false,
     );
-  } finally {
-    globalThis.HTMLElement = prevHtmlElement;
-  }
+  });
 });
 
-test('P1 #1: rejects destructive/security-alert links, bare continue-to, and score-1 around-only links', () => {
+test('rejects destructive/security-alert links, bare continue-to, and score-1 around-only links', () => {
   assert.equal(
     extractMagicLink(
       '',
@@ -320,7 +270,6 @@ test('P1 #1: rejects destructive/security-alert links, bare continue-to, and sco
     ),
     null,
   );
-  // Score-1 around-only link must never be returned.
   assert.equal(
     extractMagicLink(
       '',
@@ -330,77 +279,38 @@ test('P1 #1: rejects destructive/security-alert links, bare continue-to, and sco
   );
 });
 
-test('P1 #18c: submitMagicLinkPage blocks checkbox/radio/select/contenteditable and refuses bare Continue', () => {
-  const prevHtmlElement = globalThis.HTMLElement;
-  class StubEl {
-    constructor(label, { tagName = 'BUTTON', type = '', attrs = {} } = {}) {
-      this.textContent = label;
-      this.innerText = label;
-      this.tagName = tagName;
-      this.type = type;
-      this._attrs = attrs;
-      this.disabled = false;
-      this.clickedCount = 0;
-      this.shadowRoot = null;
-      this.ownerDocument = null;
-    }
-    hasAttribute(name) {
-      return name in this._attrs;
-    }
-    getAttribute(name) {
-      return this._attrs[name] ?? '';
-    }
-    getClientRects() {
-      return [{ width: 100, height: 36 }];
-    }
-    click() {
-      this.clickedCount += 1;
-    }
-  }
-  globalThis.HTMLElement = StubEl;
-  try {
-    const view = {
-      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
-    };
-    const makeDoc = (buttons, blockers = []) => {
-      const doc = {
-        defaultView: view,
-        querySelectorAll(selector) {
-          if (selector.includes('select') || selector.includes('contenteditable')) {
-            return blockers;
-          }
-          if (selector === 'input[type="password"]') return [];
-          if (selector.includes('button')) return buttons;
-          return [];
-        },
-      };
-      for (const el of [...buttons, ...blockers]) el.ownerDocument = doc;
-      return doc;
-    };
+test('submitMagicLinkPage blocks checkbox/radio/select/contenteditable and refuses bare Continue', () => {
+  withDomStubs(
+    ({
+      StubElement,
+      StubHTMLElement,
+      StubHTMLButtonElement,
+      StubHTMLInputElement,
+      makeDoc,
+    }) => {
+      const cont = new StubHTMLButtonElement({ textContent: 'Continue' });
+      const rootCont = new StubElement();
+      rootCont.append(cont);
+      assert.equal(submitMagicLinkPage(makeDoc(rootCont)).clicked, false);
+      assert.equal(cont.clickedCount, 0);
 
-    // Bare "Continue" alone is refused
-    const cont = new StubEl('Continue');
-    assert.equal(submitMagicLinkPage(makeDoc([cont])).clicked, false);
-    assert.equal(cont.clickedCount, 0);
-
-    // Checkbox / radio / select / contenteditable block even auth-specific "Sign in"
-    for (const blocker of [
-      new StubEl('', { tagName: 'INPUT', type: 'checkbox' }),
-      new StubEl('', { tagName: 'INPUT', type: 'radio' }),
-      new StubEl('', { tagName: 'SELECT' }),
-      new StubEl('', { tagName: 'DIV', attrs: { contenteditable: 'true' } }),
-    ]) {
-      const btn = new StubEl('Sign in');
-      assert.equal(submitMagicLinkPage(makeDoc([btn], [blocker])).clicked, false);
-      assert.equal(btn.clickedCount, 0);
-    }
-  } finally {
-    globalThis.HTMLElement = prevHtmlElement;
-  }
+      for (const blocker of [
+        new StubHTMLInputElement({ type: 'checkbox' }),
+        new StubHTMLInputElement({ type: 'radio' }),
+        new StubHTMLElement({ tagName: 'SELECT' }),
+        new StubHTMLElement({ tagName: 'DIV', contenteditable: 'true' }),
+      ]) {
+        const btn = new StubHTMLButtonElement({ textContent: 'Sign in' });
+        const root = new StubElement();
+        root.append(btn, blocker);
+        assert.equal(submitMagicLinkPage(makeDoc(root)).clicked, false);
+        assert.equal(btn.clickedCount, 0);
+      }
+    },
+  );
 });
 
-test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/control-char checks, wait prompts, and iframe fallback', () => {
-  // Control chars & loopback/private IPs rejected by isSafeMagicLink; >2048 JWT allowed up to 4096
+test('hardened HTML anchor scanner, entity decoding, open-redirect/IP/control-char checks, wait prompts, and iframe fallback', () => {
   assert.equal(
     isSafeMagicLink('https://auth.acme.com/lo\ngin?token=abc'),
     false,
@@ -420,7 +330,6 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
   const longJwt = `https://auth.acme.com/magic?token=${'a'.repeat(2400)}`;
   assert.equal(isSafeMagicLink(longJwt), true);
 
-  // `>` inside quoted attribute, unquoted href, `&#38;` / `&#x26;`, `<img alt="Sign in">`, `[url]` trailing `]`
   assert.equal(
     extractMagicLink(
       '',
@@ -454,7 +363,6 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
     'https://auth.acme.com/magic?token=abc123456',
   );
 
-  // Open redirect rejected; ESP click-tracker beats help.acme.com footer; HTML score-1 does not preempt text score-3
   assert.equal(
     extractMagicLink(
       '',
@@ -478,7 +386,6 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
     'https://auth.acme.com/magic?token=REALTEXTTOKEN123',
   );
 
-  // Curly apostrophe, "Magic link sent!", "We sent an email with a link to sign in."
   assert.equal(
     isMagicLinkWaitText('We\u2019ve sent a sign-in link to alice@acme.com'),
     true,
@@ -489,7 +396,6 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
   );
   assert.equal(isMagicLinkWaitText('Magic link sent!'), true);
 
-  // extractMagicLinkFromRoot reads plain-text magic links inside same-origin iframe contentDocument
   const iframeStub = {
     tagName: 'IFRAME',
     shadowRoot: null,
@@ -513,96 +419,77 @@ test('P2 #3b-c: hardened HTML anchor scanner, entity decoding, open-redirect/IP/
     'https://auth.acme.example/magic?token=IFRAMEPLAIN12345',
   );
 
-  // hasMagicLinkWaitPrompt handles Tailwind leaf <div> cards, Shadow DOM, and portals past 30 nodes
-  const prevHtmlElement = globalThis.HTMLElement;
-  class WaitStubEl {
-    constructor(text, { children = [], shadowRoot = null } = {}) {
-      this.textContent = text;
-      this.children = children;
-      this.shadowRoot = shadowRoot;
-      this.disabled = false;
-      this.ownerDocument = null;
-    }
-    getAttribute() {
-      return null;
-    }
-    hasAttribute() {
-      return false;
-    }
-    getClientRects() {
-      return [{ width: 200, height: 24 }];
-    }
-  }
-  globalThis.HTMLElement = WaitStubEl;
-  try {
-    const view = {
-      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
-    };
-    const fillers = Array.from({ length: 35 }, (_, i) => new WaitStubEl(`Paragraph ${String(i)}`));
-    const portal = new WaitStubEl('We\u2019ve sent a sign-in link to alice@acme.com');
-    const portalDoc = {
-      defaultView: view,
-      querySelectorAll(sel) {
+  withDomStubs(({ StubHTMLElement, makeQueryDoc }) => {
+    const fillers = Array.from(
+      { length: 35 },
+      (_, i) =>
+        new StubHTMLElement({
+          textContent: `Paragraph ${String(i)}`,
+          width: 200,
+          height: 24,
+        }),
+    );
+    const portal = new StubHTMLElement({
+      textContent: 'We\u2019ve sent a sign-in link to alice@acme.com',
+      width: 200,
+      height: 24,
+    });
+    const portalDoc = makeQueryDoc(
+      (sel) => {
         if (sel.includes('password')) return [];
         if (sel.includes('h1')) return [...fillers, portal];
         return [];
       },
-    };
-    for (const el of [...fillers, portal]) el.ownerDocument = portalDoc;
+      [...fillers, portal],
+    );
     assert.equal(hasMagicLinkWaitPrompt(portalDoc), true);
     assert.equal(findMagicLinkWaitAnchor(portalDoc), portal);
 
-    const divCard = new WaitStubEl('Magic link sent!');
-    const divDoc = {
-      defaultView: view,
-      querySelectorAll(sel) {
-        if (sel === 'div, span') return [divCard];
-        return [];
-      },
-    };
-    divCard.ownerDocument = divDoc;
+    const divCard = new StubHTMLElement({
+      textContent: 'Magic link sent!',
+      width: 200,
+      height: 24,
+    });
+    const divDoc = makeQueryDoc(
+      (sel) => (sel === 'div, span' ? [divCard] : []),
+      [divCard],
+    );
     assert.equal(hasMagicLinkWaitPrompt(divDoc), true);
     assert.equal(findMagicLinkWaitAnchor(divDoc), divCard);
 
-    const shadowLeaf = new WaitStubEl('We sent an email with a link to sign in.');
-    const shadowHost = new WaitStubEl('', {
-      shadowRoot: {
-        querySelectorAll(sel) {
-          if (sel === 'div, span') return [shadowLeaf];
-          return [];
-        },
-      },
+    const shadowLeaf = new StubHTMLElement({
+      textContent: 'We sent an email with a link to sign in.',
+      width: 200,
+      height: 24,
     });
-    const shadowDoc = {
-      defaultView: view,
-      querySelectorAll(sel) {
-        if (sel === '*') return [shadowHost];
-        return [];
+    const shadowHost = new StubHTMLElement({
+      shadowRoot: {
+        querySelectorAll: (sel) => (sel === 'div, span' ? [shadowLeaf] : []),
       },
-    };
-    shadowHost.ownerDocument = shadowDoc;
-    shadowLeaf.ownerDocument = shadowDoc;
+      width: 200,
+      height: 24,
+    });
+    const shadowDoc = makeQueryDoc(
+      (sel) => (sel === '*' ? [shadowHost] : []),
+      [shadowHost, shadowLeaf],
+    );
     assert.equal(hasMagicLinkWaitPrompt(shadowDoc), true);
     assert.equal(findMagicLinkWaitAnchor(shadowDoc), shadowLeaf);
 
-    const pwInput = new WaitStubEl('');
-    const pwDoc = {
-      defaultView: view,
-      querySelectorAll(sel) {
+    const pwInput = new StubHTMLElement({ width: 200, height: 24 });
+    const pwDoc = makeQueryDoc(
+      (sel) => {
         if (sel.includes('password')) return [pwInput];
         if (sel.includes('h1')) return [portal];
         return [];
       },
-    };
-    pwInput.ownerDocument = pwDoc;
+      [pwInput],
+    );
     assert.equal(findMagicLinkWaitAnchor(pwDoc), null);
-  } finally {
-    globalThis.HTMLElement = prevHtmlElement;
-  }
+  });
 });
 
 test('extractMagicLink rejects random tracker signatures, wrapped unsubscribe URLs, webmail proxies, and auth substrings', () => {
-  // SES/Reddit click-tracker URL whose random Base64 signature contains sso/auth/token
   assert.equal(
     extractMagicLink(
       '',
@@ -610,7 +497,6 @@ test('extractMagicLink rejects random tracker signatures, wrapped unsubscribe UR
     ),
     null,
   );
-  // Percent-encoded unsubscribe path inside a click tracker
   assert.equal(
     extractMagicLink(
       '',
@@ -618,7 +504,6 @@ test('extractMagicLink rejects random tracker signatures, wrapped unsubscribe UR
     ),
     null,
   );
-  // Webmail asset/image proxy URLs
   assert.equal(
     extractMagicLink(
       '',
@@ -633,7 +518,6 @@ test('extractMagicLink rejects random tracker signatures, wrapped unsubscribe UR
     ),
     null,
   );
-  // Non-auth path segments that merely contain auth substrings
   assert.equal(
     extractMagicLink(
       '',
@@ -651,7 +535,8 @@ test('extractMagicLink rejects random tracker signatures, wrapped unsubscribe UR
 });
 
 test('extractMagicLink rejects GitHub Actions CI emails, login return_to redirects, and URL-only links without auth intent', () => {
-  const ciSubject = '[dreamcrafted/two-factor-ninja-app] Run failed: ci - main (7c03fe1)';
+  const ciSubject =
+    '[dreamcrafted/two-factor-ninja-app] Run failed: ci - main (7c03fe1)';
   const ciHtml = `
     <p>[dreamcrafted/two-factor-ninja-app] ci workflow run</p>
     <p>Commit message: add sign-in link indicator</p>
@@ -662,7 +547,6 @@ test('extractMagicLink rejects GitHub Actions CI emails, login return_to redirec
   `;
   assert.equal(extractMagicLink(ciSubject, ciHtml), null);
 
-  // Non-auth email with auth-like URL and non-auth anchor text
   assert.equal(
     extractMagicLink(
       'Your monthly billing invoice is ready.',
@@ -671,7 +555,6 @@ test('extractMagicLink rejects GitHub Actions CI emails, login return_to redirec
     null,
   );
 
-  // Legitimate sign-in email with generic anchor text still matches via message-level intent
   assert.equal(
     extractMagicLink(
       'Your sign-in link is ready.',
@@ -695,7 +578,6 @@ test('extractMagicLinkFromAnchors handles fromDom entity handling, intent gating
     'https://auth.acme.example/magic?token=abc123&state=1',
   );
 
-  // fallbackText without auth intent suppresses URL-only anchors
   assert.equal(
     extractMagicLinkFromAnchors(
       [
@@ -709,7 +591,6 @@ test('extractMagicLinkFromAnchors handles fromDom entity handling, intent gating
     null,
   );
 
-  // fallbackText (score 3) beats score-2 anchor (and plain non-opaque anchor), but NOT score-3 anchor
   assert.equal(
     extractMagicLinkFromAnchors(
       [{ href: 'https://acme.example/go', text: 'Sign in' }],
@@ -744,7 +625,6 @@ test('extractMagicLinkFromAnchors handles fromDom entity handling, intent gating
 });
 
 test('isOpenRedirect, malformed %2f pathname, path-only segment length, aroundText rescue, and isSafeMagicLink bounds', () => {
-  // Open redirect: cross-host rejected, same-host allowed, non-q params, malformed target rejected
   assert.equal(
     extractMagicLink(
       '',
@@ -781,7 +661,6 @@ test('isOpenRedirect, malformed %2f pathname, path-only segment length, aroundTe
     'https://acme.example/redirect?url=https://acme.example/home&token=abc123456',
   );
 
-  // Malformed %2f percent-encoding does not throw
   assert.equal(
     extractMagicLink(
       '',
@@ -790,7 +669,6 @@ test('isOpenRedirect, malformed %2f pathname, path-only segment length, aroundTe
     'https://click.example.com/CL0/https:%2f%2f%E0%A4%A/auth?token=abc123456',
   );
 
-  // Path-only auth URL requires segment.length >= 10 when no auth query params exist
   assert.equal(
     extractMagicLinkFromAnchors(
       [
@@ -840,7 +718,6 @@ test('isOpenRedirect, malformed %2f pathname, path-only segment length, aroundTe
     'https://auth.acme.example/sign-in-ok987654',
   );
 
-  // allowUrlOnly=false rescued by AUTH_TEXT.test(aroundText)
   assert.equal(
     extractMagicLinkFromAnchors(
       [
@@ -855,7 +732,6 @@ test('isOpenRedirect, malformed %2f pathname, path-only segment length, aroundTe
     'https://auth.acme.example/magic?token=rescued123',
   );
 
-  // isSafeMagicLink: 0.0.0.0, length 4096/4097, control chars, IPv4-mapped loopback IPv6
   assert.equal(isSafeMagicLink('https://0.0.0.0/magic?token=abc'), false);
   assert.equal(
     isSafeMagicLink('https://[::ffff:127.0.0.1]/magic?token=abc'),
@@ -889,9 +765,12 @@ test('extractMagicLinkFromRoot catches cross-origin iframe SecurityError and use
     querySelectorAll: () => [],
     getAttribute: (name) => (name === 'href' ? href : (attrs[name] ?? null)),
   });
-  const ariaAnchor = makeAnchor('https://auth.acme.example/magic?token=aria123', {
-    'aria-label': 'Sign in to Acme',
-  });
+  const ariaAnchor = makeAnchor(
+    'https://auth.acme.example/magic?token=aria123',
+    {
+      'aria-label': 'Sign in to Acme',
+    },
+  );
   const titleAnchor = makeAnchor(
     'https://auth.acme.example/magic?token=title123',
     { title: 'Log in to Acme' },
@@ -925,264 +804,191 @@ test('extractMagicLinkFromRoot catches cross-origin iframe SecurityError and use
 });
 
 test('submitMagicLinkPage handles aria-disabled, contenteditable variants, hasOtpField block, 2 confirms, and Shadow DOM blocker', () => {
-  const prevHtmlElement = globalThis.HTMLElement;
-  const prevInput = globalThis.HTMLInputElement;
-  const prevTextarea = globalThis.HTMLTextAreaElement;
-  class StubEl {
-    constructor(
-      label,
-      { tagName = 'BUTTON', type = '', attrs = {}, shadowRoot = null } = {},
-    ) {
-      this.textContent = label;
-      this.innerText = label;
-      this.tagName = tagName;
-      this.type = type;
-      this.inputMode = '';
-      this.readOnly = false;
-      this.maxLength = -1;
-      this.labels = null;
-      this.id = attrs.id ?? '';
-      this._attrs = attrs;
-      this.disabled = false;
-      this.clickedCount = 0;
-      this.shadowRoot = shadowRoot;
-      this.parentElement = null;
-      this.ownerDocument = null;
-    }
-    hasAttribute(name) {
-      return name in this._attrs;
-    }
-    getAttribute(name) {
-      return this._attrs[name] ?? null;
-    }
-    getClientRects() {
-      return [{ width: 100, height: 36 }];
-    }
-    click() {
-      this.clickedCount += 1;
-    }
-  }
-  class StubInput extends StubEl {
-    constructor(attrs = {}) {
-      super('', { tagName: 'INPUT', type: attrs.type ?? 'text', attrs });
-    }
-  }
-  class StubTextArea extends StubEl {}
-  globalThis.HTMLElement = StubEl;
-  globalThis.HTMLInputElement = StubInput;
-  globalThis.HTMLTextAreaElement = StubTextArea;
-  try {
-    const view = {
-      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
-    };
-    const makeDoc = (buttons, { blockers = [], all = [], inputs = [] } = {}) => {
-      const doc = {
-        activeElement: null,
-        defaultView: view,
-        getElementById: () => null,
-        querySelectorAll(selector) {
-          if (selector === 'input, textarea') return inputs;
-          if (
-            selector.includes('select') ||
-            selector.includes('contenteditable')
-          ) {
-            return blockers;
-          }
-          if (selector === 'input[type="password"]') return [];
-          if (selector.includes('button')) return buttons;
-          if (selector === '*') return all;
-          return [];
-        },
-      };
-      for (const el of [...buttons, ...blockers, ...all, ...inputs]) {
-        el.ownerDocument = doc;
-      }
-      return doc;
-    };
-
-    // aria-disabled="true" button is not clicked
-    const ariaDisabled = new StubEl('Sign in', {
-      attrs: { 'aria-disabled': 'true' },
-    });
-    assert.equal(submitMagicLinkPage(makeDoc([ariaDisabled])).clicked, false);
-    assert.equal(ariaDisabled.clickedCount, 0);
-
-    // contenteditable="" and "plaintext-only" block; "false" allows
-    for (const ce of ['', 'plaintext-only']) {
-      const btn = new StubEl('Sign in');
-      const ceEl = new StubEl('', {
-        tagName: 'DIV',
-        attrs: { contenteditable: ce },
+  withDomStubs(
+    ({
+      StubElement,
+      StubShadowRoot,
+      StubHTMLElement,
+      StubHTMLButtonElement,
+      StubHTMLInputElement,
+      makeDoc,
+    }) => {
+      const ariaDisabled = new StubHTMLButtonElement({
+        textContent: 'Sign in',
+        'aria-disabled': 'true',
       });
-      assert.equal(
-        submitMagicLinkPage(makeDoc([btn], { blockers: [ceEl] })).clicked,
-        false,
-      );
-      assert.equal(btn.clickedCount, 0);
-    }
-    const okBtn = new StubEl('Sign in');
-    const ceFalse = new StubEl('', {
-      tagName: 'DIV',
-      attrs: { contenteditable: 'false' },
-    });
-    assert.deepEqual(
-      submitMagicLinkPage(makeDoc([okBtn], { blockers: [ceFalse] })),
-      { clicked: true, label: 'Sign in' },
-    );
+      const rootAria = new StubElement();
+      rootAria.append(ariaDisabled);
+      assert.equal(submitMagicLinkPage(makeDoc(rootAria)).clicked, false);
+      assert.equal(ariaDisabled.clickedCount, 0);
 
-    // hasOtpField(doc) blocks submit
-    const otpInput = new StubInput({ autocomplete: 'one-time-code' });
-    const otpBtn = new StubEl('Sign in');
-    assert.equal(
-      submitMagicLinkPage(makeDoc([otpBtn], { inputs: [otpInput] })).clicked,
-      false,
-    );
+      for (const ce of ['', 'plaintext-only']) {
+        const btn = new StubHTMLButtonElement({ textContent: 'Sign in' });
+        const ceEl = new StubHTMLElement({
+          tagName: 'DIV',
+          contenteditable: ce,
+        });
+        const root = new StubElement();
+        root.append(btn, ceEl);
+        assert.equal(submitMagicLinkPage(makeDoc(root)).clicked, false);
+        assert.equal(btn.clickedCount, 0);
+      }
+      const okBtn = new StubHTMLButtonElement({ textContent: 'Sign in' });
+      const ceFalse = new StubHTMLElement({
+        tagName: 'DIV',
+        contenteditable: 'false',
+      });
+      const rootFalse = new StubElement();
+      rootFalse.append(okBtn, ceFalse);
+      assert.deepEqual(submitMagicLinkPage(makeDoc(rootFalse)), {
+        clicked: true,
+        label: 'Sign in',
+      });
 
-    // 2 matching confirm buttons refuse to click
-    const btn1 = new StubEl('Sign in');
-    const btn2 = new StubEl('Log in');
-    assert.equal(submitMagicLinkPage(makeDoc([btn1, btn2])).clicked, false);
+      const otpInput = new StubHTMLInputElement({
+        autocomplete: 'one-time-code',
+      });
+      const otpBtn = new StubHTMLButtonElement({ textContent: 'Sign in' });
+      const rootOtp = new StubElement();
+      rootOtp.append(otpInput, otpBtn);
+      assert.equal(submitMagicLinkPage(makeDoc(rootOtp)).clicked, false);
 
-    // Shadow DOM blocker refuses to click
-    const shadowInput = new StubInput({ type: 'text' });
-    const shadowHost = new StubEl('', {
-      tagName: 'DIV',
-      shadowRoot: {
-        querySelectorAll(sel) {
-          if (sel.includes('select') || sel.includes('contenteditable')) {
-            return [shadowInput];
-          }
-          return [];
-        },
-      },
-    });
-    const hostBtn = new StubEl('Sign in');
-    const hostDoc = makeDoc([hostBtn], { all: [shadowHost] });
-    shadowInput.ownerDocument = hostDoc;
-    assert.equal(submitMagicLinkPage(hostDoc).clicked, false);
-  } finally {
-    globalThis.HTMLElement = prevHtmlElement;
-    globalThis.HTMLInputElement = prevInput;
-    globalThis.HTMLTextAreaElement = prevTextarea;
-  }
+      const btn1 = new StubHTMLButtonElement({ textContent: 'Sign in' });
+      const btn2 = new StubHTMLButtonElement({ textContent: 'Log in' });
+      const rootTwo = new StubElement();
+      rootTwo.append(btn1, btn2);
+      assert.equal(submitMagicLinkPage(makeDoc(rootTwo)).clicked, false);
+
+      const shadowHost = new StubHTMLElement({ tagName: 'DIV' });
+      const shadowRoot = new StubShadowRoot(shadowHost);
+      shadowHost.shadowRoot = shadowRoot;
+      const shadowInput = new StubHTMLInputElement({ type: 'text' });
+      shadowRoot.append(shadowInput);
+      const hostBtn = new StubHTMLButtonElement({ textContent: 'Sign in' });
+      const rootShadow = new StubElement();
+      rootShadow.append(hostBtn, shadowHost);
+      assert.equal(submitMagicLinkPage(makeDoc(rootShadow)).clicked, false);
+    },
+  );
 });
 
 test('findMagicLinkWaitAnchor covers leafOnly, 200-node cap, 4-chunk window, invisible nodes, and Shadow DOM depth >3', () => {
-  const prevHtmlElement = globalThis.HTMLElement;
-  class WaitStubEl {
-    constructor(text, { children = [], shadowRoot = null, visible = true, display = 'block' } = {}) {
-      this.textContent = text;
-      this.children = children;
-      this.shadowRoot = shadowRoot;
-      this._visible = visible;
-      this._display = display;
-      this.disabled = false;
-      this.ownerDocument = null;
-    }
-    getAttribute() {
-      return null;
-    }
-    hasAttribute() {
-      return false;
-    }
-    getClientRects() {
-      return this._visible ? [{ width: 200, height: 24 }] : [];
-    }
-  }
-  globalThis.HTMLElement = WaitStubEl;
-  try {
-    const view = {
-      getComputedStyle: (el) => ({ display: el._display, visibility: 'visible' }),
-    };
-    const makeDoc = (handler) => ({
-      defaultView: view,
-      querySelectorAll: handler,
+  withDomStubs(({ StubHTMLElement, makeQueryDoc }) => {
+    const nonLeaf = new StubHTMLElement({
+      textContent: 'Magic link sent!',
+      width: 200,
+      height: 24,
     });
-
-    // leafOnly skips non-leaf divs in fallback scan
-    const nonLeaf = new WaitStubEl('Magic link sent!', {
-      children: [new WaitStubEl('child')],
-    });
-    const docNonLeaf = makeDoc((sel) => (sel === 'div, span' ? [nonLeaf] : []));
-    nonLeaf.ownerDocument = docNonLeaf;
+    nonLeaf.children = [
+      new StubHTMLElement({ textContent: 'child', width: 200, height: 24 }),
+    ];
+    const docNonLeaf = makeQueryDoc(
+      (sel) => (sel === 'div, span' ? [nonLeaf] : []),
+      [nonLeaf],
+    );
     assert.equal(findMagicLinkWaitAnchor(docNonLeaf), null);
 
-    // 200-node cap: index 199 found, index 200 missed
-    const fillers200 = Array.from({ length: 200 }, (_, i) => new WaitStubEl(`Item ${String(i)}`));
-    const waitEl = new WaitStubEl('Magic link sent!');
-    const doc200 = makeDoc((sel) =>
-      sel.includes('h1') ? [...fillers200, waitEl] : [],
+    const fillers200 = Array.from(
+      { length: 200 },
+      (_, i) =>
+        new StubHTMLElement({
+          textContent: `Item ${String(i)}`,
+          width: 200,
+          height: 24,
+        }),
     );
-    for (const el of [...fillers200, waitEl]) el.ownerDocument = doc200;
+    const waitEl = new StubHTMLElement({
+      textContent: 'Magic link sent!',
+      width: 200,
+      height: 24,
+    });
+    const doc200 = makeQueryDoc(
+      (sel) => (sel.includes('h1') ? [...fillers200, waitEl] : []),
+      [...fillers200, waitEl],
+    );
     assert.equal(findMagicLinkWaitAnchor(doc200), null);
 
-    const doc199 = makeDoc((sel) =>
-      sel.includes('h1') ? [...fillers200.slice(0, 199), waitEl] : [],
+    const doc199 = makeQueryDoc(
+      (sel) =>
+        sel.includes('h1') ? [...fillers200.slice(0, 199), waitEl] : [],
+      [...fillers200.slice(0, 199), waitEl],
     );
-    for (const el of [...fillers200.slice(0, 199), waitEl]) el.ownerDocument = doc199;
     assert.equal(findMagicLinkWaitAnchor(doc199), waitEl);
 
-    // 4-chunk sliding window matches inside a list with unrelated earlier filler
     const prefix = Array.from(
       { length: 20 },
-      () => new WaitStubEl('x'.repeat(150)),
+      () =>
+        new StubHTMLElement({
+          textContent: 'x'.repeat(150),
+          width: 200,
+          height: 24,
+        }),
     );
     const chunks = [
-      new WaitStubEl('We sent'),
-      new WaitStubEl('a magic'),
-      new WaitStubEl('sign-in'),
-      new WaitStubEl('link to alice@acme.com'),
+      new StubHTMLElement({ textContent: 'We sent', width: 200, height: 24 }),
+      new StubHTMLElement({ textContent: 'a magic', width: 200, height: 24 }),
+      new StubHTMLElement({ textContent: 'sign-in', width: 200, height: 24 }),
+      new StubHTMLElement({
+        textContent: 'link to alice@acme.com',
+        width: 200,
+        height: 24,
+      }),
     ];
-    const docWindow = makeDoc((sel) =>
-      sel.includes('h1') ? [...prefix, ...chunks] : [],
+    const docWindow = makeQueryDoc(
+      (sel) => (sel.includes('h1') ? [...prefix, ...chunks] : []),
+      [...prefix, ...chunks],
     );
-    for (const el of [...prefix, ...chunks]) el.ownerDocument = docWindow;
     assert.equal(findMagicLinkWaitAnchor(docWindow), chunks[3]);
 
-    // Invisible node is skipped
-    const hiddenWait = new WaitStubEl('Magic link sent!', {
-      visible: false,
+    const hiddenWait = new StubHTMLElement({
+      textContent: 'Magic link sent!',
+      width: 0,
+      height: 0,
       display: 'none',
     });
-    const docHidden = makeDoc((sel) => (sel.includes('h1') ? [hiddenWait] : []));
-    hiddenWait.ownerDocument = docHidden;
+    const docHidden = makeQueryDoc(
+      (sel) => (sel.includes('h1') ? [hiddenWait] : []),
+      [hiddenWait],
+    );
     assert.equal(findMagicLinkWaitAnchor(docHidden), null);
 
-    // Shadow DOM depth > 3 is skipped; depth === 3 is reached
     const buildShadowChain = (nestingDepth, target) => {
       let current = {
         querySelectorAll: (sel) => (sel.includes('h1') ? [target] : []),
       };
       for (let i = 0; i < nestingDepth; i += 1) {
         const inner = current;
-        const host = new WaitStubEl('', { shadowRoot: inner });
+        const host = new StubHTMLElement({
+          shadowRoot: inner,
+          width: 200,
+          height: 24,
+        });
         current = {
           querySelectorAll: (sel) => (sel === '*' ? [host] : []),
         };
       }
       return current;
     };
-    const deepTarget = new WaitStubEl('Magic link sent!');
-    const docDepth3 = {
-      defaultView: view,
-      ...buildShadowChain(3, deepTarget),
-    };
-    deepTarget.ownerDocument = docDepth3;
+    const deepTarget = new StubHTMLElement({
+      textContent: 'Magic link sent!',
+      width: 200,
+      height: 24,
+    });
+    const docDepth3 = makeQueryDoc(
+      buildShadowChain(3, deepTarget).querySelectorAll,
+      [deepTarget],
+    );
     assert.equal(findMagicLinkWaitAnchor(docDepth3), deepTarget);
 
-    const docDepth4 = {
-      defaultView: view,
-      ...buildShadowChain(4, deepTarget),
-    };
-    deepTarget.ownerDocument = docDepth4;
+    const docDepth4 = makeQueryDoc(
+      buildShadowChain(4, deepTarget).querySelectorAll,
+      [deepTarget],
+    );
     assert.equal(findMagicLinkWaitAnchor(docDepth4), null);
-  } finally {
-    globalThis.HTMLElement = prevHtmlElement;
-  }
+  });
 });
 
 test('extractMagicLink rejects static portal login links and transactional CTAs while preserving opaque magic links', () => {
-  // Sanitized account statement portal email
   const statementSubject = 'Your Account Statement is Ready';
   const statementHtml = `
     <p>Dear Resident,</p>
@@ -1192,7 +998,6 @@ test('extractMagicLink rejects static portal login links and transactional CTAs 
   `;
   assert.equal(extractMagicLink(statementSubject, statementHtml), null);
 
-  // Static portal/login URLs with plain "Log In" / "Sign in" anchor text
   const staticUrls = [
     'https://portal.example/',
     'https://portal.example/home',
@@ -1219,7 +1024,6 @@ test('extractMagicLink rejects static portal login links and transactional CTAs 
     );
   }
 
-  // Click-tracker URLs with transactional non-auth CTA labels
   const trackerUrls = [
     'https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2',
     'https://go.sparkpostmail.com/f/a/AbCdEfGhIjKlMn~~/AAA0VBA~/DOTmWqHIQF8Tm6NSkNV43GJd',
@@ -1242,7 +1046,6 @@ test('extractMagicLink rejects static portal login links and transactional CTAs 
     }
   }
 
-  // Legitimate magic links wrapped in ESP click trackers / opaque payloads still extract
   const legitimateLinks = [
     'https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2',
     'https://go.sparkpostmail.com/f/a/AbCdEfGhIjKlMn~~/AAA0VBA~/DOTmWqHIQF8Tm6NSkNV43GJd',
@@ -1263,7 +1066,6 @@ test('extractMagicLink rejects static portal login links and transactional CTAs 
     );
   }
 
-  // Linear-time safety on a long non-matching path segment
   const longSegment = `https://portal.example/${'a'.repeat(10_000)}!`;
   const start = Date.now();
   assert.equal(
@@ -1297,7 +1099,6 @@ test('extractMagicLink and extractCode reject Chase secure message notification 
   assert.equal(extractMagicLink(plain, html), null);
   assert.equal(extractCode(`${subject}\n${plain}`), null);
 
-  // Static portal query flags without opaque tokens must also be rejected
   for (const url of [
     'https://portal.example.com/signin?auth=required',
     'https://portal.example.com/account?login=true',
@@ -1305,7 +1106,10 @@ test('extractMagicLink and extractCode reject Chase secure message notification 
     'https://secure.example.com/web/auth/nav?navKey=requestDashboard',
   ]) {
     assert.equal(
-      extractMagicLink('Sign in to view your account', `<a href="${url}">Sign in</a>`),
+      extractMagicLink(
+        'Sign in to view your account',
+        `<a href="${url}">Sign in</a>`,
+      ),
       null,
       `expected static portal link to be rejected: ${url}`,
     );
@@ -1319,7 +1123,6 @@ test('shannonEntropy scores diversity and rejects repetitive/slug tokens while p
   assert.ok(Math.abs(shannonEntropy('0123456789abcdef') - 4) < 1e-9);
   assert.ok(shannonEntropy('x9K2mP7qR4tV8wZ1') > 3.5);
 
-  // Repetitive / low-entropy payloads rejected even on click-tracker / auth paths
   const lowEntropyUrls = [
     'https://tracker.acme.example/c/aaaaaaaaaaaa',
     'https://tracker.acme.example/c/abababababab',
@@ -1344,7 +1147,6 @@ test('shannonEntropy scores diversity and rejects repetitive/slug tokens while p
     );
   }
 
-  // Random consonant-heavy uniform-case token accepted; English word rejected
   assert.equal(
     extractMagicLink(
       '',
@@ -1360,7 +1162,6 @@ test('shannonEntropy scores diversity and rejects repetitive/slug tokens while p
     null,
   );
 
-  // Critical compatibility cases still pass
   assert.equal(
     extractMagicLink(
       'Click the link below to sign in to Acme.',
@@ -1380,7 +1181,6 @@ test('shannonEntropy scores diversity and rejects repetitive/slug tokens while p
 });
 
 test('negative transactional intent suppresses weak sign-in cues unless strong magic-link intent is present', () => {
-  // Bank secure message with an opaque session parameter AND misleading aroundText
   assert.equal(
     extractMagicLink(
       'RE: Account inquiry',
@@ -1389,7 +1189,6 @@ test('negative transactional intent suppresses weak sign-in cues unless strong m
     null,
   );
 
-  // Order confirmation / shipping alert with auth-shaped URL and generic anchor text
   assert.equal(
     extractMagicLink(
       'Order confirmation — your order has shipped',
@@ -1398,7 +1197,6 @@ test('negative transactional intent suppresses weak sign-in cues unless strong m
     null,
   );
 
-  // Routine reply / digest / statement notifications
   for (const [subject, body] of [
     [
       'u/alice replied to your comment',
@@ -1428,7 +1226,6 @@ test('negative transactional intent suppresses weak sign-in cues unless strong m
     );
   }
 
-  // Subject-only negative intent with distant weak sign-in copy outside around window
   assert.equal(
     extractMagicLink(
       'u/alice replied to your comment',
@@ -1437,7 +1234,6 @@ test('negative transactional intent suppresses weak sign-in cues unless strong m
     null,
   );
 
-  // Strong magic-link intent overrides incidental footer words like "newsletter" or "invoice"
   assert.equal(
     extractMagicLink(
       'Your magic link to sign in',
@@ -1450,14 +1246,12 @@ test('negative transactional intent suppresses weak sign-in cues unless strong m
 });
 
 test('extractMagicLink strips HTML comments before slicing and supports non-English magic-link keywords', () => {
-  // Comment larger than MAX_HTML_SCAN_CHARS must not hide the real magic link.
   const commentPadded = `<!-- ${'c'.repeat(70_000)} --><p>Use your magic link to sign in:</p><a href="https://auth.acme.example/magic?token=COMMENTSTRIP123">Sign in</a>`;
   assert.equal(
     extractMagicLink('', commentPadded),
     'https://auth.acme.example/magic?token=COMMENTSTRIP123',
   );
 
-  // Non-English magic-link emails (ES, FR, DE, PT, IT, NL, JA, KO, ZH)
   const cases = [
     [
       'ES',
@@ -1513,36 +1307,7 @@ test('extractMagicLink strips HTML comments before slicing and supports non-Engl
     );
   }
 
-  // Non-English confirm buttons on confirmation landing pages
-  const prevHtmlElement = globalThis.HTMLElement;
-  class StubBtn {
-    constructor(label) {
-      this.textContent = label;
-      this.innerText = label;
-      this.type = '';
-      this.disabled = false;
-      this.clickedCount = 0;
-      this.shadowRoot = null;
-      this.ownerDocument = null;
-    }
-    hasAttribute() {
-      return false;
-    }
-    getAttribute() {
-      return '';
-    }
-    getClientRects() {
-      return [{ width: 100, height: 40 }];
-    }
-    click() {
-      this.clickedCount += 1;
-    }
-  }
-  globalThis.HTMLElement = StubBtn;
-  try {
-    const view = {
-      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
-    };
+  withDomStubs(({ StubElement, StubHTMLButtonElement, makeDoc }) => {
     for (const label of [
       'Iniciar sesión',
       'Se connecter',
@@ -1554,20 +1319,16 @@ test('extractMagicLink strips HTML comments before slicing and supports non-Engl
       '로그인',
       '登录',
     ]) {
-      const btn = new StubBtn(label);
-      const doc = {
-        defaultView: view,
-        querySelectorAll(sel) {
-          if (sel.includes('button')) return [btn];
-          return [];
-        },
-      };
-      btn.ownerDocument = doc;
-      const res = submitMagicLinkPage(doc);
-      assert.equal(res.clicked, true, `expected confirm button "${label}" to click`);
+      const btn = new StubHTMLButtonElement({ textContent: label });
+      const root = new StubElement();
+      root.append(btn);
+      const res = submitMagicLinkPage(makeDoc(root));
+      assert.equal(
+        res.clicked,
+        true,
+        `expected confirm button "${label}" to click`,
+      );
       assert.equal(btn.clickedCount, 1);
     }
-  } finally {
-    globalThis.HTMLElement = prevHtmlElement;
-  }
+  });
 });

@@ -1,4 +1,10 @@
 import { parseDomain } from './domain-match';
+import {
+  decodeHtmlEntities,
+  hasAsciiControlChar,
+  isRecord,
+  stripHtmlNoise,
+} from './html-utils';
 import { extractMagicLink } from './magic-link';
 
 export const DEFAULT_JMAP_SESSION_URL = 'https://api.fastmail.com/jmap/session';
@@ -58,10 +64,6 @@ export class FastmailError extends Error {
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
-/**
- * Parses an HTTP `Retry-After` header (delta-seconds or HTTP-date) into
- * milliseconds, clamped to `[0, 3_600_000]`. Returns `null` when missing/invalid.
- */
 export function parseRetryAfterMs(
   header: string | null | undefined,
   now = Date.now(),
@@ -78,10 +80,6 @@ export function parseRetryAfterMs(
   const dateMs = Date.parse(trimmed);
   if (Number.isNaN(dateMs)) return null;
   return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, dateMs - now));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function methodResponses(body: unknown): unknown[][] {
@@ -192,10 +190,7 @@ export function isMailId(value: string): boolean {
   ) {
     return false;
   }
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code <= 32 || code === 127) return false;
-  }
+  if (value.includes(' ') || hasAsciiControlChar(value)) return false;
   return true;
 }
 
@@ -217,7 +212,6 @@ export function parseSession(
   return { apiUrl, accountId, inboxId: null, trashId: null };
 }
 
-/** Null when that one email was updated. A string is the reason it was not. */
 export function emailSetFailure(body: unknown, emailId: string): string | null {
   const payload = payloadNamed(body, 'Email/set');
   if (!payload) return 'mail delete failed';
@@ -293,130 +287,6 @@ export function isRecentMail(receivedAt: string, now = Date.now()): boolean {
   return now - parsed <= RECENT_MAIL_MS;
 }
 
-const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
-  nbsp: ' ',
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  ndash: '\u2013',
-  mdash: '\u2014',
-  minus: '-',
-  thinsp: ' ',
-  ensp: ' ',
-  emsp: ' ',
-  hairsp: ' ',
-  zwnj: '',
-  zwj: '',
-  shy: '',
-  lrm: '',
-  rlm: '',
-  hellip: '\u2026',
-  rsquo: "'",
-  lsquo: "'",
-  rdquo: '"',
-  ldquo: '"',
-  bull: '\u2022',
-  middot: '\u00B7',
-};
-
-/** Single-pass HTML entity decoder (avoids double-decoding `&amp;lt;`). */
-function decodeHtml(text: string): string {
-  return text.replace(
-    /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi,
-    (
-      match,
-      dec: string | undefined,
-      hex: string | undefined,
-      name: string | undefined,
-    ) => {
-      if (dec !== undefined) {
-        const code = Number(dec);
-        if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return match;
-        return String.fromCodePoint(code);
-      }
-      if (hex !== undefined) {
-        const code = Number.parseInt(hex, 16);
-        if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return match;
-        return String.fromCodePoint(code);
-      }
-      if (name !== undefined) {
-        const key = name.toLowerCase();
-        if (Object.hasOwn(NAMED_HTML_ENTITIES, key)) {
-          return NAMED_HTML_ENTITIES[key] ?? match;
-        }
-      }
-      return match;
-    },
-  );
-}
-
-/** Linear-time stripping of comments, script, and style blocks (no ReDoS, matches `</style >`). */
-function stripHtmlBlock(
-  input: string,
-  openToken: string,
-  closeToken: string,
-): string {
-  const lower = input.toLowerCase();
-  const out: string[] = [];
-  let cursor = 0;
-  const isTagBlock = openToken.startsWith('<') && openToken !== '<!--';
-  const closePrefix =
-    isTagBlock && closeToken.endsWith('>')
-      ? closeToken.slice(0, -1)
-      : closeToken;
-
-  while (cursor < input.length) {
-    const start = lower.indexOf(openToken, cursor);
-    if (start === -1) {
-      out.push(input.slice(cursor));
-      break;
-    }
-    if (isTagBlock) {
-      const boundary = lower[start + openToken.length] ?? '';
-      if (
-        boundary !== ' ' &&
-        boundary !== '\t' &&
-        boundary !== '\n' &&
-        boundary !== '\r' &&
-        boundary !== '>' &&
-        boundary !== '/'
-      ) {
-        out.push(input.slice(cursor, start + openToken.length));
-        cursor = start + openToken.length;
-        continue;
-      }
-    }
-    out.push(input.slice(cursor, start), ' ');
-    if (isTagBlock && closeToken.endsWith('>')) {
-      let searchPos = start + openToken.length;
-      let foundClose = -1;
-      while (searchPos < input.length) {
-        const candidate = lower.indexOf(closePrefix, searchPos);
-        if (candidate === -1) break;
-        let after = candidate + closePrefix.length;
-        while (after < input.length && /\s/.test(lower[after] ?? '')) {
-          after += 1;
-        }
-        if (lower[after] === '>') {
-          foundClose = after + 1;
-          break;
-        }
-        searchPos = candidate + closePrefix.length;
-      }
-      if (foundClose === -1) break;
-      cursor = foundClose;
-    } else {
-      const close = lower.indexOf(closeToken, start + openToken.length);
-      if (close === -1) break;
-      cursor = close + closeToken.length;
-    }
-  }
-
-  return out.join('');
-}
-
 const INLINE_TAG = '(?:span|b|strong|em|i|u|font|small)';
 const SINGLE_CHAR_CELL_RUN_RE = new RegExp(
   `(?:<(?:td|th)\\b[^<>]*>\\s*(?:<${INLINE_TAG}\\b[^<>]*>\\s*[A-Za-z0-9-]\\s*<\\/${INLINE_TAG}>|[A-Za-z0-9-])\\s*<\\/(?:td|th)>\\s*){2,}`,
@@ -441,20 +311,8 @@ function collapseTextWhitespace(value: string): string {
     .trim();
 }
 
-function stripHtmlNoise(rawHtml: string): string {
-  const bounded = rawHtml.slice(0, MAX_RAW_HTML_BYTES);
-  const withoutComments = stripHtmlBlock(bounded, '<!--', '-->');
-  const withoutScripts = stripHtmlBlock(
-    withoutComments,
-    '<script',
-    '</script>',
-  );
-  return stripHtmlBlock(withoutScripts, '<style', '</style>');
-}
-
 function htmlToTextFromCleaned(cleanedHtml: string): string {
-  // Join pretty-printed single-character <td>/<th> runs (including cells
-  // wrapped in a single inline tag) before stripping tags or breaking lines.
+  // Join single-char <td>/<th> runs before stripping tags or breaking lines.
   const joinedCellRuns = cleanedHtml.replace(SINGLE_CHAR_CELL_RUN_RE, (run) => {
     const chars: string[] = [];
     for (const m of run.matchAll(SINGLE_CHAR_CELL_RE)) {
@@ -464,16 +322,13 @@ function htmlToTextFromCleaned(cleanedHtml: string): string {
     return ` ${chars.join('')} `;
   });
 
-  // Preserve line breaks on block boundaries so codes on one line never glue
-  // with footer years on the next line.
+  // Preserve block boundaries as newlines so codes never glue to footer years.
   const withBreaks = joinedCellRuns.replace(
     /<(?:br\b[^>]*\/?|\/(?:p|div|tr|li|h[1-6]|section|article|header|footer|table)\b[^>]*)>/gi,
     '\n',
   );
 
-  // Glue adjacent inline tags ONLY when they wrap single-character runs
-  // (e.g. `<span>1</span><span>2</span>...`), while separating normal words
-  // (`<span>Your</span><span>code</span><span>482913</span>`) with spaces.
+  // Glue inline tags only for single-char runs so normal words keep spaces.
   const joinedSingleCharRuns = withBreaks.replace(
     SINGLE_CHAR_INLINE_RUN_RE,
     (run) => {
@@ -486,7 +341,7 @@ function htmlToTextFromCleaned(cleanedHtml: string): string {
   );
 
   const stripped = joinedSingleCharRuns.replace(/<[^>]+>/g, ' ');
-  return collapseTextWhitespace(decodeHtml(stripped));
+  return collapseTextWhitespace(decodeHtmlEntities(stripped));
 }
 
 function isHtmlPartType(part: Record<string, unknown>): boolean {
@@ -540,17 +395,16 @@ function mailHit(value: unknown): MailHit | null {
     }
     plainParts.push(entry.value);
   }
-  const cleanedHtml = stripHtmlNoise(htmlParts.join('\n')).slice(
-    0,
-    MAX_BODY_VALUE_BYTES,
-  );
+  const cleanedHtml = stripHtmlNoise(
+    htmlParts.join('\n'),
+    MAX_RAW_HTML_BYTES,
+  ).slice(0, MAX_BODY_VALUE_BYTES);
   const plainBody = collapseTextWhitespace(
     plainParts.join('\n').slice(0, MAX_BODY_VALUE_BYTES),
   );
   const htmlText = htmlToTextFromCleaned(cleanedHtml);
 
-  // Build deduplicated body text (collapsing whitespace BEFORE slicing to MAIL_TEXT_LIMIT)
-  // so mailNotice does not repeat identical preview + plainBody + htmlText copies.
+  // Collapse whitespace and deduplicate before slicing to MAIL_TEXT_LIMIT.
   const parts: string[] = [];
   if (subject.length > 0) parts.push(subject);
 
@@ -595,7 +449,6 @@ function mailHit(value: unknown): MailHit | null {
 
 const NOTICE_MAX = 240;
 
-/** Subject plus the start of the body, for the on-page toast. */
 export function mailNotice(hit: Pick<MailHit, 'preview' | 'text'>): string {
   const subject = hit.preview.replace(/\s+/g, ' ').trim();
   const flat = hit.text.replace(/\s+/g, ' ').trim();
@@ -619,7 +472,7 @@ export function mailFrom(body: unknown): MailHit[] {
     const hit = mailHit(item);
     if (hit) hits.push(hit);
   }
-  // Preserve Email/query sort order (RFC 8620 §5.1 does not guarantee Email/get list ordering).
+  // RFC 8620 §5.1 does not guarantee Email/get list ordering.
   const queryPayload = payloadNamed(body, 'Email/query');
   if (queryPayload && Array.isArray(queryPayload.ids)) {
     const order = new Map<string, number>();
@@ -668,7 +521,7 @@ async function failedResponse(
     const text = await response.text();
     reason = scrubErrorReason(text.slice(0, 2048), token);
   } catch {
-    reason = '';
+    reason = scrubErrorReason(response.statusText, token);
   }
   const isRateLimited = response.status === 429 || response.status === 503;
   const retryAfterMs = isRateLimited
@@ -733,7 +586,6 @@ export async function openSession(
   return parseSession(await readJson(response), resolvedSessionUrl);
 }
 
-/** Moves one email to Trash. The inbox copy is removed. Trash can restore it. */
 export async function trashEmail(
   token: string,
   session: FastmailSession | null,

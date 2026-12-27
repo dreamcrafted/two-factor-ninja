@@ -5,17 +5,11 @@ export interface BubbleChoice {
   text: string;
 }
 
-/** The message text contains this code as its own number, not inside a longer one. */
 export function textHasCode(text: string, code: string): boolean {
   const explained = explainCode(text);
   return explained.code === code || explained.candidates.includes(code);
 }
 
-/**
- * Last incoming bubble where `code` is the keyword-extracted OTP (`explained.code`).
- * Outgoing texts and non-OTP bubbles where the digits only appear incidentally
- * (e.g. "Order #482913") are never selected for deletion.
- */
 export function pickCodeBubble(
   bubbles: readonly BubbleChoice[],
   code: string,
@@ -43,10 +37,6 @@ const GLOBAL_REJECT_DIALOG_RE =
 const SINGULAR_MESSAGE_RE =
   /\b(?:message|mensaje|nachricht|messaggio|mensagem|bericht|wiadomo[śs][ćc])\b|сообщение|メッセージ|메시지|消息|訊息|短信|簡訊/i;
 
-/**
- * A confirm control may be clicked only when it deletes one single message.
- * Plural, bulk, history, conversation, chat, and thread dialogs stay closed.
- */
 export function confirmsSingleMessageDelete(
   dialogText: string,
   buttonText: string,
@@ -60,11 +50,6 @@ export function confirmsSingleMessageDelete(
   return SINGULAR_MESSAGE_RE.test(dialog);
 }
 
-/**
- * Allows falling back to recoverable 30-day thread Trash only when every
- * loaded bubble is incoming (zero outgoing replies) and a keyword-matched OTP
- * bubble matches `code`.
- */
 export function canTrashIncomingOnlyThread(
   bubbles: readonly BubbleChoice[],
   code: string,
@@ -88,12 +73,6 @@ const PERMANENT_OR_BULK_TRASH_REJECT_RE =
 
 const MOVE_CHAT_WITH_SENDER_RE = /move\s+chat\s+with\s+(.+?)\s+to\s+trash/i;
 
-/**
- * Confirms a recoverable single-thread Trash dialog (e.g. Google Messages Web
- * "Move chat with 70924 to trash? Chat will be deleted after 30 days..."),
- * rejecting permanent deletes, bulk/plural selections, spam-block dialogs, and
- * mismatched senders.
- */
 export function confirmsRecoverableChatTrash(
   dialogText: string,
   buttonText: string,

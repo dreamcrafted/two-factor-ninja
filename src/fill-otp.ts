@@ -1,3 +1,10 @@
+import {
+  deepActive,
+  getRootNodeSafe,
+  isElementDisabled,
+  isVisible,
+  shadowHostOf,
+} from './dom-utils';
 import { isOtpCode } from './extract-code';
 
 const HARD_REJECT =
@@ -22,27 +29,6 @@ function normalizeFieldTokens(text: string): string {
     .replace(/[_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-}
-
-function getRootNodeSafe(element: Element): Node | null {
-  if (typeof element.getRootNode === 'function') {
-    return element.getRootNode();
-  }
-  return null;
-}
-
-function shadowHostOf(node: Node | null): Element | null {
-  if (!node) return null;
-  if (typeof ShadowRoot !== 'undefined' && node instanceof ShadowRoot) {
-    return node.host;
-  }
-  if ('host' in node) {
-    const host = (node as { host?: unknown }).host;
-    if (typeof Element !== 'undefined' && host instanceof Element) {
-      return host;
-    }
-  }
-  return null;
 }
 
 function elementByIdInRoot(element: Element, id: string): Element | null {
@@ -82,8 +68,7 @@ function fieldText(element: OtpField): string {
       parts.push(elementByIdInRoot(element, id)?.textContent ?? '');
     }
   }
-  // Include host attributes when the input is wrapped inside a Shadow DOM
-  // custom element (e.g. <sl-input aria-label="Digit 1">).
+  // Include Shadow DOM host attributes for custom-element OTP wrappers.
   const host = shadowHostOf(getRootNodeSafe(element));
   if (host) {
     parts.push(...elementAttrParts(host));
@@ -130,65 +115,6 @@ function isTextLike(element: HTMLInputElement): boolean {
     type === 'password' ||
     type === ''
   );
-}
-
-function isInert(element: Element): boolean {
-  let current: Element | null = element;
-  while (current) {
-    if (
-      (typeof current.hasAttribute === 'function' &&
-        current.hasAttribute('inert')) ||
-      (current as { inert?: boolean }).inert === true
-    ) {
-      return true;
-    }
-    const parent: Element | null =
-      (current as { parentElement?: Element | null }).parentElement ?? null;
-    if (parent) {
-      current = parent;
-    } else {
-      current = shadowHostOf(getRootNodeSafe(current));
-    }
-  }
-  return false;
-}
-
-function isVisible(element: HTMLElement): boolean {
-  const view = element.ownerDocument.defaultView;
-  if (!view) return false;
-  if (isInert(element)) return false;
-  const style = view.getComputedStyle(element);
-  if (
-    style.display === 'none' ||
-    style.visibility === 'hidden' ||
-    style.visibility === 'collapse'
-  ) {
-    return false;
-  }
-  const rects = Array.from(element.getClientRects());
-  for (const rect of rects) {
-    if (rect.width > 0 && rect.height > 0) return true;
-  }
-  return false;
-}
-
-function isElementDisabled(element: HTMLElement): boolean {
-  if ((element as { disabled?: boolean }).disabled) return true;
-  if (
-    typeof element.hasAttribute === 'function' &&
-    element.hasAttribute('disabled')
-  ) {
-    return true;
-  }
-  if (element.getAttribute('aria-disabled') === 'true') return true;
-  if (typeof element.matches === 'function') {
-    try {
-      if (element.matches(':disabled')) return true;
-    } catch {
-      // Ignore selector engine limitations in test stubs.
-    }
-  }
-  return false;
 }
 
 function isRejected(element: OtpField): boolean {
@@ -415,8 +341,7 @@ function digitGroup(
       continue;
     }
 
-    // Paste-friendly pattern: boxes[1..n-1] all have maxLength === 1 while
-    // box[0] has maxLength === 4..8 to accept full-code paste (e.g. Venmo).
+    // Paste-friendly pattern: box 0 holds maxLength 4..8 while remaining boxes hold 1.
     const first = visibleInputs[0];
     const singleCharCount = visibleInputs.filter(
       (candidate) => candidate.maxLength === 1,
@@ -433,7 +358,7 @@ function digitGroup(
       return visibleInputs;
     }
 
-    // Otherwise EVERY box in a loose digit group must be single-char or compact-width.
+    // Loose groups require every box to be single-char or compact-width.
     if (
       !visibleInputs.every((candidate) =>
         isLooseDigitBox(candidate, allowNumberType),
@@ -454,7 +379,7 @@ function digitGroup(
       (candidate) => candidate.type.toLowerCase() === 'number',
     );
     if (hasNumberType) {
-      // Compact type="number" groups (e.g. cart quantities) require an explicit OTP/PIN cue.
+      // Compact type="number" groups (e.g. cart quantities) require an explicit OTP cue.
       if (hasExplicitHint) return visibleInputs;
       continue;
     }
@@ -483,14 +408,6 @@ function walkFields(
     }
   }
   return false;
-}
-
-function deepActive(doc: Document): Element | null {
-  let current: Element | null = doc.activeElement;
-  while (current?.shadowRoot?.activeElement) {
-    current = current.shadowRoot.activeElement;
-  }
-  return current;
 }
 
 export interface FillOutcome {
@@ -569,8 +486,7 @@ function submitControls(
   form: HTMLFormElement,
 ): (HTMLButtonElement | HTMLInputElement)[] {
   const visibleSubmitters = visibleSubmitControls(form);
-  // If more than one visible submit button exists (even if one is temporarily
-  // disabled while another says "Resend code"), treat the form as ambiguous.
+  // More than one visible submitter is ambiguous even if one is disabled.
   if (visibleSubmitters.length > 1) return [];
   const only = visibleSubmitters[0];
   if (!only || isElementDisabled(only)) return [];
@@ -652,12 +568,12 @@ function enterEvent(
     isComposing: false,
     view,
   });
-  // Legacy listeners still read keyCode 13. The constructor leaves it at 0.
+  // Legacy listeners read keyCode/which 13; the KeyboardEvent constructor leaves it 0.
   for (const name of ['keyCode', 'which'] as const) {
     try {
       Object.defineProperty(event, name, { get: () => 13 });
     } catch {
-      // The engine already exposes a read-only keyCode.
+      // Engine exposes a read-only keyCode.
     }
   }
   return event;
@@ -694,7 +610,9 @@ function submitOwnedForm(element: OtpField): boolean {
   const controls = submitControls(form);
   if (controls.length !== 1) return false;
   const submitter = controls[0];
-  if (!submitter) return false;
+  if (submitter?.form !== form) {
+    return false;
+  }
   let submitted = false;
   const mark = (): void => {
     submitted = true;
@@ -702,10 +620,12 @@ function submitOwnedForm(element: OtpField): boolean {
   form.addEventListener('submit', mark, { capture: true });
   try {
     form.requestSubmit(submitter);
-  } catch {
-    // A form that is not connected throws. The submit event did not fire.
+  } catch (err) {
+    // Spec throws NotFoundError if submitter detaches or changes owner mid-call.
+    if (!(err instanceof Error && err.name === 'NotFoundError')) throw err;
+  } finally {
+    form.removeEventListener('submit', mark, { capture: true });
   }
-  form.removeEventListener('submit', mark, { capture: true });
   return submitted;
 }
 
@@ -727,8 +647,7 @@ function advance(element: OtpField, expected: string): FillOutcome {
       return { filled: true, enter: enter.pressed, submitted };
     }
   }
-  // Safe single-CTA fallback for non-<form> SPA / Shadow DOM OTP containers,
-  // and <form> containers with no visible native submit control (e.g. type="button").
+  // Single-CTA fallback when no visible native submit control exists.
   const cta = findSingleContainerCta(element);
   if (
     cta &&
@@ -751,7 +670,7 @@ function setValue(element: OtpField, value: string): void {
       : HTMLInputElement.prototype;
   const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value');
   if (descriptor?.set) {
-    // React and Vue ignore a plain `.value` write unless the prototype setter runs.
+    // React/Vue ignore plain .value writes unless the prototype setter runs.
     // eslint-disable-next-line @typescript-eslint/unbound-method -- apply the prototype setter to this element
     Reflect.apply(descriptor.set, element, [value]);
   } else {
@@ -869,10 +788,6 @@ export function hasOtpField(doc: Document): boolean {
   });
 }
 
-/**
- * Returns the visible, unfilled OTP input(s) to anchor a scanning indicator
- * beneath. Returns an empty array once the field or digit group is filled.
- */
 export function findOtpAnchorElements(doc: Document): HTMLElement[] {
   const active = deepActive(doc);
   if (active instanceof HTMLInputElement) {
@@ -938,8 +853,7 @@ export function fillOtp(
   if (active instanceof HTMLInputElement) {
     const group = digitGroup(active, allowNumberType);
     if (group) {
-      // Never fall through to writeWhole when focused inside a digit group
-      // (e.g. length mismatch between a 4-box PIN and a 6-digit code).
+      // Never fall through to writeWhole when focused inside a digit group.
       return writeGroup(group, code, autoSubmit);
     }
     if (isWholeField(active, allowNumberType, true)) {
@@ -990,8 +904,7 @@ export function fillOtp(
       if (field) return writeWhole(field, code, autoSubmit);
     }
     if (emptyWhole.length > 1) {
-      // Prioritize explicit autocomplete="one-time-code" or strong OTP hint
-      // over unrelated heuristic matches.
+      // Prefer explicit autocomplete="one-time-code" or strong hint over heuristics.
       const explicitOneTime = emptyWhole.filter((field) => isOneTime(field));
       if (explicitOneTime.length === 1 && explicitOneTime[0]) {
         return writeWhole(explicitOneTime[0], code, autoSubmit);

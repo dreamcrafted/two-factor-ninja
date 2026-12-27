@@ -4,12 +4,7 @@ import { test } from 'node:test';
 import { extractCode } from '../dist-test/extract-code.mjs';
 import { mailFrom } from '../dist-test/fastmail.mjs';
 import { extractMagicLink } from '../dist-test/magic-link.mjs';
-
-function jmapEnvelope(entry) {
-  return {
-    methodResponses: [['Email/get', { list: [entry] }, 'g']],
-  };
-}
+import { jmapEnvelope } from './helpers/jmap.mjs';
 
 test('corpus: true-positive OTP SMS and emails', () => {
   const cases = [
@@ -329,7 +324,11 @@ test('corpus: false-positive emails return no OTP, no magic link, and flag bulk 
         : {}),
     };
     const [hit] = mailFrom(jmapEnvelope(record));
-    assert.equal(hit.magicLink, null, `${item.id}: expected magicLink === null`);
+    assert.equal(
+      hit.magicLink,
+      null,
+      `${item.id}: expected magicLink === null`,
+    );
     if (item.expectBulk) {
       assert.equal(hit.isBulk, true, `${item.id}: expected isBulk === true`);
     } else {

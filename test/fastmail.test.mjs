@@ -18,20 +18,13 @@ import {
   syncInbox,
   trashEmail,
 } from '../dist-test/fastmail.mjs';
-
-const MAIL = 'urn:ietf:params:jmap:mail';
-
-function jsonResponse(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-const sessionBody = {
-  apiUrl: 'https://api.fastmail.com/jmap/api/',
-  primaryAccounts: { [MAIL]: 'acc1' },
-};
+import {
+  MAIL,
+  emailGetResponse,
+  jmapEnvelope,
+  jsonResponse,
+  sessionBody,
+} from './helpers/jmap.mjs';
 
 test('parseSession keeps a Fastmail api url', () => {
   const session = parseSession(sessionBody);
@@ -86,29 +79,19 @@ test('inboxIdFrom reads the first mailbox id', () => {
 });
 
 test('mailFrom joins the subject, preview, and text body', () => {
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm1',
-              subject: 'Sign-in',
-              preview: 'short',
-              from: [{ name: 'Bank', email: 'a@b.c' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              textBody: [{ partId: 'p1' }],
-              bodyValues: {
-                p1: { value: 'Your verification code is 123456' },
-              },
-            },
-          ],
-        },
-        'g',
-      ],
-    ],
-  });
+  const hits = mailFrom(
+    jmapEnvelope({
+      id: 'm1',
+      subject: 'Sign-in',
+      preview: 'short',
+      from: [{ name: 'Bank', email: 'a@b.c' }],
+      receivedAt: '2026-11-04T00:00:00Z',
+      textBody: [{ partId: 'p1' }],
+      bodyValues: {
+        p1: { value: 'Your verification code is 123456' },
+      },
+    }),
+  );
   assert.equal(hits.length, 1);
   assert.equal(hits[0].sender, 'Bank');
   assert.equal(hits[0].preview, 'Sign-in');
@@ -116,29 +99,19 @@ test('mailFrom joins the subject, preview, and text body', () => {
 });
 
 test('mailNotice shows the subject and the start of the body', () => {
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm1',
-              subject: 'Sign-in',
-              preview: 'short',
-              from: [{ name: 'Bank', email: 'a@b.c' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              textBody: [{ partId: 'p1' }],
-              bodyValues: {
-                p1: { value: 'Your verification code is 123456' },
-              },
-            },
-          ],
-        },
-        'g',
-      ],
-    ],
-  });
+  const hits = mailFrom(
+    jmapEnvelope({
+      id: 'm1',
+      subject: 'Sign-in',
+      preview: 'short',
+      from: [{ name: 'Bank', email: 'a@b.c' }],
+      receivedAt: '2026-11-04T00:00:00Z',
+      textBody: [{ partId: 'p1' }],
+      bodyValues: {
+        p1: { value: 'Your verification code is 123456' },
+      },
+    }),
+  );
   const notice = mailNotice(hits[0]);
   assert.equal(notice.startsWith('Sign-in\n'), true);
   assert.match(notice, /123456/);
@@ -156,33 +129,23 @@ test('mailNotice stays within the toast length', () => {
 });
 
 test('mailFrom reads a code that is only in the html body', () => {
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm1',
-              subject: 'Sign-in',
-              preview: 'Open this message',
-              from: [{ name: 'Bank' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              textBody: [],
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<style>.n{color:#111111}</style><script>var x = 999999</script><p>Your verification code is <b>654&#51;21</b></p>',
-                },
-              },
-            },
-          ],
+  const hits = mailFrom(
+    jmapEnvelope({
+      id: 'm1',
+      subject: 'Sign-in',
+      preview: 'Open this message',
+      from: [{ name: 'Bank' }],
+      receivedAt: '2026-11-04T00:00:00Z',
+      textBody: [],
+      htmlBody: [{ partId: 'h1' }],
+      bodyValues: {
+        h1: {
+          value:
+            '<style>.n{color:#111111}</style><script>var x = 999999</script><p>Your verification code is <b>654&#51;21</b></p>',
         },
-        'g',
-      ],
-    ],
-  });
+      },
+    }),
+  );
   assert.match(hits[0].text, /654321/);
   assert.doesNotMatch(hits[0].text, /<b>/);
   assert.doesNotMatch(hits[0].text, /999999/);
@@ -190,33 +153,23 @@ test('mailFrom reads a code that is only in the html body', () => {
 });
 
 test('mailFrom extracts a magic link from raw HTML anchors', () => {
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-link',
-              subject: 'Sign in to Linear',
-              preview: 'Use the link below',
-              from: [{ name: 'Linear' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              textBody: [],
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p><a href="https://linear.app/auth/magic?token=secret123456">Sign in to Linear</a></p>',
-                },
-              },
-            },
-          ],
+  const hits = mailFrom(
+    jmapEnvelope({
+      id: 'm-link',
+      subject: 'Sign in to Linear',
+      preview: 'Use the link below',
+      from: [{ name: 'Linear' }],
+      receivedAt: '2026-11-04T00:00:00Z',
+      textBody: [],
+      htmlBody: [{ partId: 'h1' }],
+      bodyValues: {
+        h1: {
+          value:
+            '<p><a href="https://linear.app/auth/magic?token=secret123456">Sign in to Linear</a></p>',
         },
-        'g',
-      ],
-    ],
-  });
+      },
+    }),
+  );
   assert.equal(
     hits[0]?.magicLink,
     'https://linear.app/auth/magic?token=secret123456',
@@ -238,7 +191,8 @@ test('a JMAP method error is a FastmailError', () => {
       mailFrom({
         methodResponses: [['error', { type: 'accountNotFound' }, 'g']],
       }),
-    (error) => error instanceof FastmailError && error.message === 'accountNotFound',
+    (error) =>
+      error instanceof FastmailError && error.message === 'accountNotFound',
   );
 });
 
@@ -269,28 +223,22 @@ test('syncInbox loads the session, inbox, and message', async () => {
     assert.ok(get.properties.includes('header:List-Unsubscribe'));
     assert.ok(get.properties.includes('header:List-Unsubscribe-Post'));
     assert.ok(get.properties.includes('header:Precedence'));
-    return jsonResponse({
-      methodResponses: [
-        ['Email/query', { ids: ['m1'] }, 'q'],
+    return jsonResponse(
+      emailGetResponse(
         [
-          'Email/get',
           {
-            list: [
-              {
-                id: 'm1',
-                subject: 'Your verification code is 123456',
-                preview: 'Your verification code is 123456',
-                from: [{ email: 'codes@bank.example' }],
-                receivedAt: '2026-11-04T00:00:00Z',
-                textBody: [{ partId: 'p1' }],
-                bodyValues: { p1: { value: 'code 123456' } },
-              },
-            ],
+            id: 'm1',
+            subject: 'Your verification code is 123456',
+            preview: 'Your verification code is 123456',
+            from: [{ email: 'codes@bank.example' }],
+            receivedAt: '2026-11-04T00:00:00Z',
+            textBody: [{ partId: 'p1' }],
+            bodyValues: { p1: { value: 'code 123456' } },
           },
-          'g',
         ],
-      ],
-    });
+        [['Email/query', { ids: ['m1'] }, 'q']],
+      ),
+    );
   };
 
   const result = await syncInbox(
@@ -394,7 +342,8 @@ test('trashEmail does not call Fastmail for a bad id', async () => {
   };
   await assert.rejects(
     trashEmail('token-value', null, 'bad id', fetchImpl),
-    (error) => error instanceof FastmailError && error.message === 'bad message id',
+    (error) =>
+      error instanceof FastmailError && error.message === 'bad message id',
   );
 });
 
@@ -407,7 +356,6 @@ test('syncInbox reports a rejected token', async () => {
 });
 
 test('fastmail validates session.apiUrl in jmap, scrubs error token prefixes, joins inline tags, and avoids entity double-decode', async () => {
-  // Reject caller-provided session with non-Fastmail apiUrl before sending Bearer token.
   let fetched = false;
   await assert.rejects(
     syncInbox(
@@ -424,11 +372,11 @@ test('fastmail validates session.apiUrl in jmap, scrubs error token prefixes, jo
         return jsonResponse({});
       },
     ),
-    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+    (err) =>
+      err instanceof FastmailError && /unexpected api url/i.test(err.message),
   );
   assert.equal(fetched, false);
 
-  // Scrub token + Bearer prefix before slicing 120 chars.
   const secretToken = 'fmu1-SUPERSECRETTOKEN1234567890';
   const leakyBody = `${'x'.repeat(95)} invalid Bearer ${secretToken} rejected`;
   await assert.rejects(
@@ -444,40 +392,36 @@ test('fastmail validates session.apiUrl in jmap, scrubs error token prefixes, jo
       !err.message.includes('SUPERSECRET'),
   );
 
-  // Inline phrasing tags do not split codes, entities decode once, and Email/query order is preserved.
-  const ordered = mailFrom({
-    methodResponses: [
-      ['Email/query', { ids: ['m-new', 'm-old'] }, 'q'],
+  const ordered = mailFrom(
+    emailGetResponse(
       [
-        'Email/get',
         {
-          list: [
-            {
-              id: 'm-old',
-              subject: 'Old',
-              preview: 'Old',
-              from: [{ name: '   ', email: 'noreply@bank.example' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              htmlBody: [{ partId: 'p1' }],
-              bodyValues: {
-                p1: { value: '<p>Code: &amp;lt;test&amp;gt; <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></p>' },
-              },
+          id: 'm-old',
+          subject: 'Old',
+          preview: 'Old',
+          from: [{ name: '   ', email: 'noreply@bank.example' }],
+          receivedAt: '2026-11-04T00:00:00Z',
+          htmlBody: [{ partId: 'p1' }],
+          bodyValues: {
+            p1: {
+              value:
+                '<p>Code: &amp;lt;test&amp;gt; <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span></p>',
             },
-            {
-              id: 'm-new',
-              subject: 'New',
-              preview: 'New',
-              from: [{ name: 'Acme', email: 'auth@acme.example' }],
-              receivedAt: '2026-11-04T00:01:00Z',
-              textBody: [{ partId: 'p1' }],
-              bodyValues: { p1: { value: 'Your code is 654321' } },
-            },
-          ],
+          },
         },
-        'g',
+        {
+          id: 'm-new',
+          subject: 'New',
+          preview: 'New',
+          from: [{ name: 'Acme', email: 'auth@acme.example' }],
+          receivedAt: '2026-11-04T00:01:00Z',
+          textBody: [{ partId: 'p1' }],
+          bodyValues: { p1: { value: 'Your code is 654321' } },
+        },
       ],
-    ],
-  });
+      [['Email/query', { ids: ['m-new', 'm-old'] }, 'q']],
+    ),
+  );
   assert.equal(ordered[0].id, 'm-new');
   assert.equal(ordered[0].senderEmail, 'auth@acme.example');
   assert.equal(ordered[1].id, 'm-old');
@@ -486,121 +430,87 @@ test('fastmail validates session.apiUrl in jmap, scrubs error token prefixes, jo
   assert.match(ordered[1].text, /&lt;test&gt;/);
 });
 
-test('P1 #19 & P2 #9: HTML whitespace collapse before slice, inline tag spacing, </style >, entities/zero-width, 429 Retry-After, JSON/id validation, and mailNotice dedup', async () => {
-  // 18KB whitespace-padded HTML template still preserves OTP after collapsing before MAIL_TEXT_LIMIT
+test('HTML whitespace collapse before slice, inline tag spacing, </style >, entities/zero-width, 429 Retry-After, JSON/id validation, and mailNotice dedup', async () => {
   const paddedHtml = `<style>body{color:#000}</style >${'   \n  '.repeat(3500)}<p><span>Your</span><span>verification</span><span>code</span><span>482913</span></p>`;
-  const paddedHits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-padded',
-              subject: 'Verify',
-              preview: 'Open to view',
-              from: [{ name: 'Acme', email: 'auth@acme.com' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              textBody: [],
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: { h1: { value: paddedHtml } },
-            },
-          ],
-        },
-        'g',
-      ],
-    ],
-  });
+  const paddedHits = mailFrom(
+    jmapEnvelope({
+      id: 'm-padded',
+      subject: 'Verify',
+      preview: 'Open to view',
+      from: [{ name: 'Acme', email: 'auth@acme.com' }],
+      receivedAt: '2026-11-04T00:00:00Z',
+      textBody: [],
+      htmlBody: [{ partId: 'h1' }],
+      bodyValues: { h1: { value: paddedHtml } },
+    }),
+  );
   assert.equal(extractCode(paddedHits[0].text), '482913');
 
-  // <td> digit boxes, <b>PIN</b><span>4829</span>, and &ndash;/&thinsp;/&zwnj;/&shy; entities
-  const entityHits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-td',
-              subject: 'Code',
-              preview: '',
-              from: [{ name: 'Bank' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p>Your verification code:</p><table><tr><td>4</td><td>8</td><td>2</td><td>9</td><td>1</td><td>3</td></tr></table>',
-                },
-              },
-            },
-            {
-              id: 'm-pin',
-              subject: 'PIN',
-              preview: '',
-              from: [{ name: 'Bank' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: { h1: { value: '<p><b>PIN</b><span>4829</span></p>' } },
-            },
-            {
-              id: 'm-ent',
-              subject: 'Verify',
-              preview: '',
-              from: [{ name: 'Bank' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p>Your code is 123&ndash;456</p><p>Alt: 654&zwnj;321</p>',
-                },
-              },
-            },
-            // Invalid prototype/empty mail IDs are dropped
-            { id: '__proto__', subject: 'Bad', preview: '', receivedAt: '' },
-            { id: '', subject: 'Empty', preview: '', receivedAt: '' },
-          ],
+  const entityHits = mailFrom(
+    emailGetResponse([
+      {
+        id: 'm-td',
+        subject: 'Code',
+        preview: '',
+        from: [{ name: 'Bank' }],
+        receivedAt: '2026-11-04T00:00:00Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p>Your verification code:</p><table><tr><td>4</td><td>8</td><td>2</td><td>9</td><td>1</td><td>3</td></tr></table>',
+          },
         },
-        'g',
-      ],
-    ],
-  });
+      },
+      {
+        id: 'm-pin',
+        subject: 'PIN',
+        preview: '',
+        from: [{ name: 'Bank' }],
+        receivedAt: '2026-11-04T00:00:00Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: { h1: { value: '<p><b>PIN</b><span>4829</span></p>' } },
+      },
+      {
+        id: 'm-ent',
+        subject: 'Verify',
+        preview: '',
+        from: [{ name: 'Bank' }],
+        receivedAt: '2026-11-04T00:00:00Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value: '<p>Your code is 123&ndash;456</p><p>Alt: 654&zwnj;321</p>',
+          },
+        },
+      },
+      { id: '__proto__', subject: 'Bad', preview: '', receivedAt: '' },
+      { id: '', subject: 'Empty', preview: '', receivedAt: '' },
+    ]),
+  );
   assert.equal(entityHits.length, 3);
   assert.equal(extractCode(entityHits[0].text), '482913');
   assert.equal(extractCode(entityHits[1].text), '4829');
   assert.equal(extractCode(entityHits[2].text), '123456');
 
-  // Avoid duplicating identical preview + plainBody + htmlBody in mailNotice
-  const dedupHits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-dedup',
-              subject: 'Login code',
-              preview: 'Your verification code is 482913',
-              from: [{ name: 'Acme' }],
-              receivedAt: '2026-11-04T00:00:00Z',
-              textBody: [{ partId: 't1' }],
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                t1: { value: 'Your verification code is 482913' },
-                h1: { value: '<p>Your verification code is 482913</p>' },
-              },
-            },
-          ],
-        },
-        'g',
-      ],
-    ],
-  });
+  const dedupHits = mailFrom(
+    jmapEnvelope({
+      id: 'm-dedup',
+      subject: 'Login code',
+      preview: 'Your verification code is 482913',
+      from: [{ name: 'Acme' }],
+      receivedAt: '2026-11-04T00:00:00Z',
+      textBody: [{ partId: 't1' }],
+      htmlBody: [{ partId: 'h1' }],
+      bodyValues: {
+        t1: { value: 'Your verification code is 482913' },
+        h1: { value: '<p>Your verification code is 482913</p>' },
+      },
+    }),
+  );
   const notice = mailNotice(dedupHits[0]);
   assert.equal(notice, 'Login code\nYour verification code is 482913');
 
-  // parseSession rejects empty accountId
   assert.throws(
     () =>
       parseSession({
@@ -610,7 +520,6 @@ test('P1 #19 & P2 #9: HTML whitespace collapse before slice, inline tag spacing,
     (err) => err instanceof FastmailError && err.message === 'no mail account',
   );
 
-  // Non-JSON 200 throws FastmailError instead of raw SyntaxError
   await assert.rejects(
     syncInbox(
       'token-value',
@@ -618,10 +527,10 @@ test('P1 #19 & P2 #9: HTML whitespace collapse before slice, inline tag spacing,
       '2026-11-03T00:00:00.000Z',
       async () => new Response('<html>Maintenance</html>', { status: 200 }),
     ),
-    (err) => err instanceof FastmailError && err.message === 'invalid json response',
+    (err) =>
+      err instanceof FastmailError && err.message === 'invalid json response',
   );
 
-  // HTTP 429 parses Retry-After into retryAfterMs and sets preserveSession = true
   assert.equal(parseRetryAfterMs('45'), 45_000);
   const now = Date.parse('2026-11-04T12:00:00Z');
   assert.equal(parseRetryAfterMs('Wed, 04 Nov 2026 12:01:30 GMT', now), 90_000);
@@ -663,28 +572,18 @@ test('mailFrom skips HTML parts duplicated in textBody and strips raw HTML/CSS h
       </body>
     </html>
   `;
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-html-only',
-              subject: 'u/alice replied to your comment in r/zen_browser',
-              preview: 'Research before posting.',
-              from: [{ name: 'Reddit', email: 'noreply@redditmail.com' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              textBody: [{ partId: '1', type: 'text/html' }],
-              htmlBody: [{ partId: '1', type: 'text/html' }],
-              bodyValues: { '1': { value: redditHtml } },
-            },
-          ],
-        },
-        'g',
-      ],
-    ],
-  });
+  const hits = mailFrom(
+    jmapEnvelope({
+      id: 'm-html-only',
+      subject: 'u/alice replied to your comment in r/zen_browser',
+      preview: 'Research before posting.',
+      from: [{ name: 'Reddit', email: 'noreply@redditmail.com' }],
+      receivedAt: '2026-12-20T04:30:02Z',
+      textBody: [{ partId: '1', type: 'text/html' }],
+      htmlBody: [{ partId: '1', type: 'text/html' }],
+      bodyValues: { 1: { value: redditHtml } },
+    }),
+  );
   assert.equal(hits.length, 1);
   assert.doesNotMatch(hits[0].text, /<style|<html|#809399|#000001/i);
   assert.match(hits[0].text, /•/);
@@ -694,32 +593,22 @@ test('mailFrom skips HTML parts duplicated in textBody and strips raw HTML/CSS h
 });
 
 test('mailFrom converts text/html parts inside textBody even when htmlBody is absent', () => {
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-html-in-textbody',
-              subject: 'Your sign-in code',
-              preview: 'Use 482913 to continue',
-              from: [{ name: 'Acme', email: 'no-reply@acme.example' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              textBody: [{ partId: '1', type: 'text/html' }],
-              bodyValues: {
-                '1': {
-                  value:
-                    '<html><style>p{color:#123456}</style><body><p>Your code is <strong>482913</strong></p></body></html>',
-                },
-              },
-            },
-          ],
+  const hits = mailFrom(
+    jmapEnvelope({
+      id: 'm-html-in-textbody',
+      subject: 'Your sign-in code',
+      preview: 'Use 482913 to continue',
+      from: [{ name: 'Acme', email: 'no-reply@acme.example' }],
+      receivedAt: '2026-12-20T04:30:02Z',
+      textBody: [{ partId: '1', type: 'text/html' }],
+      bodyValues: {
+        1: {
+          value:
+            '<html><style>p{color:#123456}</style><body><p>Your code is <strong>482913</strong></p></body></html>',
         },
-        'g',
-      ],
-    ],
-  });
+      },
+    }),
+  );
   assert.equal(hits.length, 1);
   assert.doesNotMatch(hits[0].text, /<html|<style|#123456/i);
   assert.equal(extractCode(hits[0].text), '482913');
@@ -728,7 +617,10 @@ test('mailFrom converts text/html parts inside textBody even when htmlBody is ab
 test('parseRetryAfterMs handles past dates, >1h clamp, and invalid values', () => {
   const now = Date.parse('2026-11-04T12:00:00Z');
   assert.equal(parseRetryAfterMs('Wed, 04 Nov 2026 11:59:00 GMT', now), 0);
-  assert.equal(parseRetryAfterMs('Wed, 04 Nov 2026 15:00:00 GMT', now), 3_600_000);
+  assert.equal(
+    parseRetryAfterMs('Wed, 04 Nov 2026 15:00:00 GMT', now),
+    3_600_000,
+  );
   assert.equal(parseRetryAfterMs('9999', now), 3_600_000);
   assert.equal(parseRetryAfterMs('0', now), 0);
   assert.equal(parseRetryAfterMs('-5', now), null);
@@ -766,7 +658,6 @@ test('failedResponse handles HTTP 503 rate-limit, URL-encoded token scrubbing, a
       err.preserveSession === true,
   );
 
-  // URL-encoded token substring is scrubbed from error messages
   const rawToken = 'fmu1-abc+def/ghi=123';
   const encodedToken = encodeURIComponent(rawToken);
   await assert.rejects(
@@ -786,17 +677,22 @@ test('failedResponse handles HTTP 503 rate-limit, URL-encoded token scrubbing, a
       err.message.includes('param=token'),
   );
 
-  // response.text() throwing falls back to the caller-provided fallback message
   const brokenResponse = {
     ok: false,
     status: 502,
+    statusText: '',
     headers: new Headers(),
     text: async () => {
       throw new Error('stream aborted');
     },
   };
   await assert.rejects(
-    syncInbox('token-value', null, '2026-11-03T00:00:00.000Z', async () => brokenResponse),
+    syncInbox(
+      'token-value',
+      null,
+      '2026-11-03T00:00:00.000Z',
+      async () => brokenResponse,
+    ),
     (err) =>
       err instanceof FastmailError &&
       err.status === 502 &&
@@ -804,11 +700,33 @@ test('failedResponse handles HTTP 503 rate-limit, URL-encoded token scrubbing, a
       err.preserveSession === false,
   );
   await assert.rejects(
-    syncInbox('token-value', session, '2026-11-03T00:00:00.000Z', async () => brokenResponse),
+    syncInbox(
+      'token-value',
+      session,
+      '2026-11-03T00:00:00.000Z',
+      async () => brokenResponse,
+    ),
     (err) =>
       err instanceof FastmailError &&
       err.status === 502 &&
       err.message === 'jmap failed' &&
+      err.preserveSession === false,
+  );
+  const brokenResponseWithStatusText = {
+    ...brokenResponse,
+    statusText: 'Bad Gateway',
+  };
+  await assert.rejects(
+    syncInbox(
+      'token-value',
+      session,
+      '2026-11-03T00:00:00.000Z',
+      async () => brokenResponseWithStatusText,
+    ),
+    (err) =>
+      err instanceof FastmailError &&
+      err.status === 502 &&
+      err.message === 'Bad Gateway' &&
       err.preserveSession === false,
   );
 });
@@ -821,7 +739,6 @@ test('trashEmail and syncInbox cover missing mailboxes, notUpdated, and session-
     trashId: null,
   };
 
-  // syncInbox throws 'no inbox' when Mailbox/query returns empty
   await assert.rejects(
     syncInbox('tok', session, '2026-11-03T00:00:00.000Z', async () =>
       jsonResponse({
@@ -831,7 +748,6 @@ test('trashEmail and syncInbox cover missing mailboxes, notUpdated, and session-
     (err) => err instanceof FastmailError && err.message === 'no inbox',
   );
 
-  // trashEmail throws 'no trash' when Mailbox/query returns empty
   await assert.rejects(
     trashEmail('tok', session, 'm1', async () =>
       jsonResponse({
@@ -841,7 +757,6 @@ test('trashEmail and syncInbox cover missing mailboxes, notUpdated, and session-
     (err) => err instanceof FastmailError && err.message === 'no trash',
   );
 
-  // trashEmail throws FastmailError when Email/set reports notUpdated
   await assert.rejects(
     trashEmail('tok', { ...session, trashId: 'trash1' }, 'm1', async () =>
       jsonResponse({
@@ -853,7 +768,6 @@ test('trashEmail and syncInbox cover missing mailboxes, notUpdated, and session-
     (err) => err instanceof FastmailError && err.message === 'forbidden',
   );
 
-  // emailSetFailure handles missing detail.type and bounds long reasons to 80 chars
   assert.equal(
     emailSetFailure(
       { methodResponses: [['Email/set', { notUpdated: { m1: {} } }, 'del']] },
@@ -865,7 +779,11 @@ test('trashEmail and syncInbox cover missing mailboxes, notUpdated, and session-
     emailSetFailure(
       {
         methodResponses: [
-          ['Email/set', { notUpdated: { m1: { type: 'x'.repeat(120) } } }, 'del'],
+          [
+            'Email/set',
+            { notUpdated: { m1: { type: 'x'.repeat(120) } } },
+            'del',
+          ],
         ],
       },
       'm1',
@@ -873,7 +791,6 @@ test('trashEmail and syncInbox cover missing mailboxes, notUpdated, and session-
     80,
   );
 
-  // session-less trashEmail calls openSession first
   const seenUrls = [];
   const next = await trashEmail('tok', null, 'm1', async (url, init) => {
     seenUrls.push(url);
@@ -901,7 +818,8 @@ test('parseSession rejects non-HTTPS, credentialed, and unparseable apiUrl', () 
         apiUrl: 'http://api.fastmail.com/jmap/api/',
         primaryAccounts: { [MAIL]: 'acc1' },
       }),
-    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+    (err) =>
+      err instanceof FastmailError && /unexpected api url/i.test(err.message),
   );
   assert.throws(
     () =>
@@ -909,7 +827,8 @@ test('parseSession rejects non-HTTPS, credentialed, and unparseable apiUrl', () 
         apiUrl: 'https://user:pass@api.fastmail.com/jmap/api/',
         primaryAccounts: { [MAIL]: 'acc1' },
       }),
-    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+    (err) =>
+      err instanceof FastmailError && /unexpected api url/i.test(err.message),
   );
   assert.throws(
     () =>
@@ -985,84 +904,76 @@ test('isMailId rejects prototype keys, length >200, and control characters', () 
 });
 
 test('htmlToText handles unclosed style/script, non-boundary <scriptx>, surrogate entities, and xhtml in textBody', () => {
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-unclosed-script',
-              subject: 'Verify',
-              preview: '',
-              from: [{ name: 'Acme' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value: '<p>Your code is 123456</p><script>var secret = 999999',
-                },
-              },
-            },
-            {
-              id: 'm-unclosed-style',
-              subject: 'Verify',
-              preview: '',
-              from: [{ name: 'Acme' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value: '<p>Your code is 654321</p><style>body{color:#888888',
-                },
-              },
-            },
-            {
-              id: 'm-scriptx',
-              subject: 'Verify',
-              preview: '',
-              from: [{ name: 'Acme' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value: '<scriptx><p>Your verification code is 246810</p></scriptx>',
-                },
-              },
-            },
-            {
-              id: 'm-surrogate',
-              subject: 'Verify',
-              preview: '',
-              from: [{ name: 'Acme' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value: '<p>Code 135790 &#xD800; &#55296; &#x110000;</p>',
-                },
-              },
-            },
-            {
-              id: 'm-xhtml',
-              subject: 'Verify',
-              preview: '',
-              from: [{ name: 'Acme' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              textBody: [{ partId: 'x1', type: 'application/xhtml+xml' }],
-              bodyValues: {
-                x1: {
-                  value:
-                    '<html><style>p{color:#111111}</style><body><p>Your code is 975310</p></body></html>',
-                },
-              },
-            },
-          ],
+  const hits = mailFrom(
+    emailGetResponse([
+      {
+        id: 'm-unclosed-script',
+        subject: 'Verify',
+        preview: '',
+        from: [{ name: 'Acme' }],
+        receivedAt: '2026-12-20T04:30:02Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value: '<p>Your code is 123456</p><script>var secret = 999999',
+          },
         },
-        'g',
-      ],
-    ],
-  });
+      },
+      {
+        id: 'm-unclosed-style',
+        subject: 'Verify',
+        preview: '',
+        from: [{ name: 'Acme' }],
+        receivedAt: '2026-12-20T04:30:02Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value: '<p>Your code is 654321</p><style>body{color:#888888',
+          },
+        },
+      },
+      {
+        id: 'm-scriptx',
+        subject: 'Verify',
+        preview: '',
+        from: [{ name: 'Acme' }],
+        receivedAt: '2026-12-20T04:30:02Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value: '<scriptx><p>Your verification code is 246810</p></scriptx>',
+          },
+        },
+      },
+      {
+        id: 'm-surrogate',
+        subject: 'Verify',
+        preview: '',
+        from: [{ name: 'Acme' }],
+        receivedAt: '2026-12-20T04:30:02Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value: '<p>Code 135790 &#xD800; &#55296; &#x110000;</p>',
+          },
+        },
+      },
+      {
+        id: 'm-xhtml',
+        subject: 'Verify',
+        preview: '',
+        from: [{ name: 'Acme' }],
+        receivedAt: '2026-12-20T04:30:02Z',
+        textBody: [{ partId: 'x1', type: 'application/xhtml+xml' }],
+        bodyValues: {
+          x1: {
+            value:
+              '<html><style>p{color:#111111}</style><body><p>Your code is 975310</p></body></html>',
+          },
+        },
+      },
+    ]),
+  );
   assert.equal(hits.length, 5);
   assert.equal(extractCode(hits[0].text), '123456');
   assert.doesNotMatch(hits[0].text, /999999/);
@@ -1078,130 +989,126 @@ test('htmlToText handles unclosed style/script, non-boundary <scriptx>, surrogat
 });
 
 test('mailFrom flags bulk/list headers and suppresses magicLink while leaving transactional emails untouched', () => {
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-list-unsub',
-              subject: 'Sign in to Acme Digest',
-              preview: 'Weekly roundup',
-              from: [{ name: 'Acme Digest', email: 'digest@acme.example' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              'header:List-Unsubscribe': '<mailto:unsub@acme.example>',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p><a href="https://auth.acme.example/magic?token=REALTOKEN12345">Sign in</a></p>',
-                },
-              },
-            },
-            {
-              id: 'm-list-unsub-post',
-              subject: 'One-click unsubscribe list',
-              preview: 'Community thread',
-              from: [{ name: 'Forum', email: 'noreply@forum.example' }],
-              receivedAt: '2026-12-20T04:30:03Z',
-              'header:List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p><a href="https://auth.forum.example/magic?token=FORUMTOKEN1234">Sign in</a></p>',
-                },
-              },
-            },
-            {
-              id: 'm-prec-bulk',
-              subject: 'Special offer',
-              preview: 'Use link',
-              from: [{ name: 'Shop', email: 'promo@shop.example' }],
-              receivedAt: '2026-12-20T04:30:04Z',
-              'header:Precedence': 'bulk',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p><a href="https://auth.shop.example/magic?token=PROMOTOKEN1234">Sign in</a></p>',
-                },
-              },
-            },
-            {
-              id: 'm-prec-list',
-              subject: 'Mailing list post',
-              preview: 'List digest',
-              from: [{ name: 'List', email: 'list@lists.example' }],
-              receivedAt: '2026-12-20T04:30:05Z',
-              'header:Precedence': 'List',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p><a href="https://auth.lists.example/magic?token=LISTTOKEN12345">Sign in</a></p>',
-                },
-              },
-            },
-            {
-              id: 'm-prec-junk',
-              subject: 'Automated bulk mail',
-              preview: 'Bulk notice',
-              from: [{ name: 'Bulk', email: 'bulk@news.example' }],
-              receivedAt: '2026-12-20T04:30:06Z',
-              'header:Precedence': 'junk',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p><a href="https://auth.news.example/magic?token=JUNKTOKEN12345">Sign in</a></p>',
-                },
-              },
-            },
-            {
-              id: 'm-transactional',
-              subject: 'Your sign-in link',
-              preview: 'Use this link',
-              from: [{ name: 'Acme', email: 'auth@acme.example' }],
-              receivedAt: '2026-12-20T04:30:07Z',
-              'header:List-Unsubscribe': null,
-              'header:List-Unsubscribe-Post': '   ',
-              'header:Precedence': 'normal',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p><a href="https://auth.acme.example/magic?token=VALIDTOKEN1234">Sign in to Acme</a></p>',
-                },
-              },
-            },
-            {
-              id: 'm-auto-submitted',
-              subject: 'Your magic link to sign in',
-              preview: 'Auto-generated transactional auth',
-              from: [{ name: 'Linear', email: 'login@linear.example' }],
-              receivedAt: '2026-12-20T04:30:08Z',
-              'header:Auto-Submitted': 'auto-generated',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p><a href="https://linear.example/auth/magic?token=AUTOAUTH123456">Sign in</a></p>',
-                },
-              },
-            },
-          ],
+  const hits = mailFrom(
+    emailGetResponse([
+      {
+        id: 'm-list-unsub',
+        subject: 'Sign in to Acme Digest',
+        preview: 'Weekly roundup',
+        from: [{ name: 'Acme Digest', email: 'digest@acme.example' }],
+        receivedAt: '2026-12-20T04:30:02Z',
+        'header:List-Unsubscribe': '<mailto:unsub@acme.example>',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p><a href="https://auth.acme.example/magic?token=REALTOKEN12345">Sign in</a></p>',
+          },
         },
-        'g',
-      ],
-    ],
-  });
+      },
+      {
+        id: 'm-list-unsub-post',
+        subject: 'One-click unsubscribe list',
+        preview: 'Community thread',
+        from: [{ name: 'Forum', email: 'noreply@forum.example' }],
+        receivedAt: '2026-12-20T04:30:03Z',
+        'header:List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p><a href="https://auth.forum.example/magic?token=FORUMTOKEN1234">Sign in</a></p>',
+          },
+        },
+      },
+      {
+        id: 'm-prec-bulk',
+        subject: 'Special offer',
+        preview: 'Use link',
+        from: [{ name: 'Shop', email: 'promo@shop.example' }],
+        receivedAt: '2026-12-20T04:30:04Z',
+        'header:Precedence': 'bulk',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p><a href="https://auth.shop.example/magic?token=PROMOTOKEN1234">Sign in</a></p>',
+          },
+        },
+      },
+      {
+        id: 'm-prec-list',
+        subject: 'Mailing list post',
+        preview: 'List digest',
+        from: [{ name: 'List', email: 'list@lists.example' }],
+        receivedAt: '2026-12-20T04:30:05Z',
+        'header:Precedence': 'List',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p><a href="https://auth.lists.example/magic?token=LISTTOKEN12345">Sign in</a></p>',
+          },
+        },
+      },
+      {
+        id: 'm-prec-junk',
+        subject: 'Automated bulk mail',
+        preview: 'Bulk notice',
+        from: [{ name: 'Bulk', email: 'bulk@news.example' }],
+        receivedAt: '2026-12-20T04:30:06Z',
+        'header:Precedence': 'junk',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p><a href="https://auth.news.example/magic?token=JUNKTOKEN12345">Sign in</a></p>',
+          },
+        },
+      },
+      {
+        id: 'm-transactional',
+        subject: 'Your sign-in link',
+        preview: 'Use this link',
+        from: [{ name: 'Acme', email: 'auth@acme.example' }],
+        receivedAt: '2026-12-20T04:30:07Z',
+        'header:List-Unsubscribe': null,
+        'header:List-Unsubscribe-Post': '   ',
+        'header:Precedence': 'normal',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p><a href="https://auth.acme.example/magic?token=VALIDTOKEN1234">Sign in to Acme</a></p>',
+          },
+        },
+      },
+      {
+        id: 'm-auto-submitted',
+        subject: 'Your magic link to sign in',
+        preview: 'Auto-generated transactional auth',
+        from: [{ name: 'Linear', email: 'login@linear.example' }],
+        receivedAt: '2026-12-20T04:30:08Z',
+        'header:Auto-Submitted': 'auto-generated',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p><a href="https://linear.example/auth/magic?token=AUTOAUTH123456">Sign in</a></p>',
+          },
+        },
+      },
+    ]),
+  );
 
   assert.equal(hits.length, 7);
   for (let i = 0; i < 5; i += 1) {
     assert.equal(hits[i].isBulk, true, `expected bulk flag on ${hits[i].id}`);
-    assert.equal(hits[i].magicLink, null, `expected null magicLink on ${hits[i].id}`);
+    assert.equal(
+      hits[i].magicLink,
+      null,
+      `expected null magicLink on ${hits[i].id}`,
+    );
   }
   assert.equal(hits[5].isBulk, undefined);
   assert.equal('isBulk' in hits[5], false);
@@ -1217,59 +1124,51 @@ test('mailFrom flags bulk/list headers and suppresses magicLink while leaving tr
 });
 
 test('fastmail joins pretty-printed td/th OTP cells and strips HTML comments before slicing', () => {
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
-        {
-          list: [
-            {
-              id: 'm-pretty-td',
-              subject: 'Verify',
-              preview: '',
-              from: [{ name: 'Acme', email: 'auth@acme.example' }],
-              receivedAt: '2026-12-20T04:30:00Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p>Your verification code:</p><table><tr>\n  <td><span>4</span></td>\n  <td><span>8</span></td>\n  <td><span>2</span></td>\n  <td><span>9</span></td>\n  <td><span>1</span></td>\n  <td><span>3</span></td>\n</tr></table>',
-                },
-              },
-            },
-            {
-              id: 'm-pretty-th',
-              subject: 'Verify',
-              preview: '',
-              from: [{ name: 'Acme', email: 'auth@acme.example' }],
-              receivedAt: '2026-12-20T04:30:01Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value:
-                    '<p>Your login code:</p><table><tr><th>7</th>\n<th>3</th>\n<th>1</th>\n<th>9</th>\n<th>0</th>\n<th>4</th></tr></table>',
-                },
-              },
-            },
-            {
-              id: 'm-comment-padded',
-              subject: 'Magic link',
-              preview: 'Sign in',
-              from: [{ name: 'Linear', email: 'auth@linear.example' }],
-              receivedAt: '2026-12-20T04:30:02Z',
-              htmlBody: [{ partId: 'h1' }],
-              bodyValues: {
-                h1: {
-                  value: `<!-- ${'x'.repeat(70_000)} --><p>Your verification code is 567890</p><a href="https://linear.example/auth/magic?token=AFTERCOMMENT123">Sign in to Linear</a>`,
-                },
-              },
-            },
-          ],
+  const hits = mailFrom(
+    emailGetResponse([
+      {
+        id: 'm-pretty-td',
+        subject: 'Verify',
+        preview: '',
+        from: [{ name: 'Acme', email: 'auth@acme.example' }],
+        receivedAt: '2026-12-20T04:30:00Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p>Your verification code:</p><table><tr>\n  <td><span>4</span></td>\n  <td><span>8</span></td>\n  <td><span>2</span></td>\n  <td><span>9</span></td>\n  <td><span>1</span></td>\n  <td><span>3</span></td>\n</tr></table>',
+          },
         },
-        'g',
-      ],
-    ],
-  });
+      },
+      {
+        id: 'm-pretty-th',
+        subject: 'Verify',
+        preview: '',
+        from: [{ name: 'Acme', email: 'auth@acme.example' }],
+        receivedAt: '2026-12-20T04:30:01Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value:
+              '<p>Your login code:</p><table><tr><th>7</th>\n<th>3</th>\n<th>1</th>\n<th>9</th>\n<th>0</th>\n<th>4</th></tr></table>',
+          },
+        },
+      },
+      {
+        id: 'm-comment-padded',
+        subject: 'Magic link',
+        preview: 'Sign in',
+        from: [{ name: 'Linear', email: 'auth@linear.example' }],
+        receivedAt: '2026-12-20T04:30:02Z',
+        htmlBody: [{ partId: 'h1' }],
+        bodyValues: {
+          h1: {
+            value: `<!-- ${'x'.repeat(70_000)} --><p>Your verification code is 567890</p><a href="https://linear.example/auth/magic?token=AFTERCOMMENT123">Sign in to Linear</a>`,
+          },
+        },
+      },
+    ]),
+  );
 
   assert.equal(extractCode(hits[0].text), '482913');
   assert.equal(extractCode(hits[1].text), '731904');
@@ -1317,32 +1216,24 @@ test('syncInbox splits Email/query and skips Email/get when seenIds covers all r
       });
     }
     assert.deepEqual(body.methodCalls[0][1].ids, ['m3', 'm2']);
-    return jsonResponse({
-      methodResponses: [
-        [
-          'Email/get',
-          {
-            list: [
-              {
-                id: 'm2',
-                subject: 'Second',
-                preview: 'code 222222',
-                from: [{ email: 'a@example.com' }],
-                receivedAt: '2026-11-04T00:01:00Z',
-              },
-              {
-                id: 'm3',
-                subject: 'First',
-                preview: 'code 333333',
-                from: [{ email: 'a@example.com' }],
-                receivedAt: '2026-11-04T00:02:00Z',
-              },
-            ],
-          },
-          'g',
-        ],
-      ],
-    });
+    return jsonResponse(
+      emailGetResponse([
+        {
+          id: 'm2',
+          subject: 'Second',
+          preview: 'code 222222',
+          from: [{ email: 'a@example.com' }],
+          receivedAt: '2026-11-04T00:01:00Z',
+        },
+        {
+          id: 'm3',
+          subject: 'First',
+          preview: 'code 333333',
+          from: [{ email: 'a@example.com' }],
+          receivedAt: '2026-11-04T00:02:00Z',
+        },
+      ]),
+    );
   };
 
   const partial = await syncInbox(
@@ -1375,7 +1266,9 @@ test('normalizeJmapSessionUrl, openSession, parseSession, and syncInbox support 
   ]) {
     assert.throws(
       () => normalizeJmapSessionUrl(bad),
-      (err) => err instanceof FastmailError && /unexpected session url/i.test(err.message),
+      (err) =>
+        err instanceof FastmailError &&
+        /unexpected session url/i.test(err.message),
     );
   }
 
@@ -1398,7 +1291,8 @@ test('normalizeJmapSessionUrl, openSession, parseSession, and syncInbox support 
         },
         customSessionUrl,
       ),
-    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+    (err) =>
+      err instanceof FastmailError && /unexpected api url/i.test(err.message),
   );
   assert.throws(
     () =>
@@ -1409,10 +1303,10 @@ test('normalizeJmapSessionUrl, openSession, parseSession, and syncInbox support 
         },
         customSessionUrl,
       ),
-    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+    (err) =>
+      err instanceof FastmailError && /unexpected api url/i.test(err.message),
   );
 
-  // Default Fastmail session still rejects non-Fastmail apiUrl
   assert.throws(
     () =>
       parseSession(
@@ -1422,10 +1316,10 @@ test('normalizeJmapSessionUrl, openSession, parseSession, and syncInbox support 
         },
         DEFAULT_JMAP_SESSION_URL,
       ),
-    (err) => err instanceof FastmailError && /unexpected api url/i.test(err.message),
+    (err) =>
+      err instanceof FastmailError && /unexpected api url/i.test(err.message),
   );
 
-  // openSession + syncInbox with custom sessionUrl
   const fetchedUrls = [];
   const fetchCustom = async (url, init) => {
     fetchedUrls.push(url);
@@ -1485,34 +1379,24 @@ ${emspPadding}
 </body>
 </html>`;
 
-  const hits = mailFrom({
-    methodResponses: [
-      [
-        'Email/get',
+  const hits = mailFrom(
+    jmapEnvelope({
+      id: 'm-fedex-reset',
+      subject: 'Fedex.com Password Reset Request',
+      preview:
+        'Dear William, We received your request to reset your fedex.com password. 509913 is y',
+      from: [
         {
-          list: [
-            {
-              id: 'm-fedex-reset',
-              subject: 'Fedex.com Password Reset Request',
-              preview:
-                'Dear William, We received your request to reset your fedex.com password. 509913 is y',
-              from: [
-                {
-                  name: 'FedEx.com Online Services',
-                  email: 'onlineservice@fedex.com',
-                },
-              ],
-              receivedAt: '2026-12-22T16:40:33Z',
-              textBody: [{ partId: '1', type: 'text/html' }],
-              htmlBody: [{ partId: '1', type: 'text/html' }],
-              bodyValues: { '1': { value: fedexHtml } },
-            },
-          ],
+          name: 'FedEx.com Online Services',
+          email: 'onlineservice@fedex.com',
         },
-        'g',
       ],
-    ],
-  });
+      receivedAt: '2026-12-22T16:40:33Z',
+      textBody: [{ partId: '1', type: 'text/html' }],
+      htmlBody: [{ partId: '1', type: 'text/html' }],
+      bodyValues: { 1: { value: fedexHtml } },
+    }),
+  );
 
   assert.equal(hits.length, 1);
   assert.equal(extractCode(hits[0].text), '509913');
@@ -1520,10 +1404,7 @@ ${emspPadding}
   assert.equal(hits[0].isBulk, undefined);
   const notice = mailNotice(hits[0]);
   assert.doesNotMatch(notice, /showonmobile/i);
-  assert.equal(
-    notice.startsWith('Fedex.com Password Reset Request\n'),
-    true,
-  );
+  assert.equal(notice.startsWith('Fedex.com Password Reset Request\n'), true);
   assert.match(notice, /Dear William,/);
   assert.match(notice, /509913 is your fedex\.com verification code/);
 });

@@ -21,22 +21,15 @@ const OTHER_KEYWORD =
 
 const URL_SPAN = /https?:\/\/[^\s<>"')\]}]+/gi;
 
-// Match real phone numbers (contiguous 10+ digits, international +country,
-// parenthesized area code, or 3-3-4 / 4-3-4 hyphenated/dotted/spaced groups)
-// using horizontal whitespace only so codes never merge across line breaks.
 const PHONE =
   /(?<![A-Za-z0-9])(?:\+\d{1,3}[ .-]?(?:\(\d{2,4}\)|\d{2,4})(?:[ .-]?\d{2,4}){2,3}|\(\d{3}\)[ .-]?\d{3}[ .-]?\d{4}|\d{3}[-. ]\d{3}[-. ]\d{4}|0\d{3}[-. ]\d{3}[-. ]\d{4}|\d{10,})(?!\d)/g;
 
 const LOCAL_PHONE_CONTEXT =
   /\b(?:call|tel(?:ephone)?|phone|dial|fax|hotline|helpline|text|reach|contact)\b[^.\n]{0,16}?(\d{3}[- ]\d{4})(?!\d)/gi;
 
-// Match split numeric codes (3+3, 4+4, 2+2+2, or hyphenated 2-4 + 2-4 not part
-// of a longer hyphenated digit chain like ISO dates or SSNs) and plain 4-8 digit
-// codes, with strict letter boundaries and horizontal-only `[ -]` separators.
 const CANDIDATE =
   /(?<![A-Za-z0-9])(?<!\d-)(\d{3})[- ](\d{3})(?!-\d)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<!\d-)(\d{4})[- ](\d{4})(?!-\d)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<!\d-)(\d{2})([- ])(\d{2})\6(\d{2})(?!-\d)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<!\d-)(\d{2,4})-(\d{2,4})(?!-\d)(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<!\d-)(\d{4,8})(?!-\d)(?![A-Za-z0-9])/g;
 
-// Match spaced single-digit sequences such as HTML <td>4</td><td>8</td>... -> "4 8 2 9 1 3".
 const SPACED_SINGLE_DIGITS =
   /(?<![A-Za-z0-9])(?<!\d-)(\d(?: \d){3,7})(?!-\d)(?![A-Za-z0-9])/g;
 
@@ -141,7 +134,6 @@ function isExcludedByContext(
     return true;
   }
 
-  // Reject durations, CSS lengths, and ranges such as "3600 seconds" or "10-15 minutes".
   if (
     (rawMatch.includes('-') || /^\d+$/.test(rawMatch)) &&
     RANGE_UNIT_SUFFIX_RE.test(after)
@@ -149,14 +141,11 @@ function isExcludedByContext(
     return true;
   }
   if (/^\d{2}-\d{2}$/.test(rawMatch)) {
-    // Reject bare 2-digit ranges like "10-15" unless immediately preceded by an
-    // explicit OTP keyword/colon on the same line.
     if (!/(?:otp|pin|code|passcode)\s*[:=-]?\s*$/i.test(before)) {
       return true;
     }
   }
 
-  // Reject US state + 5-digit ZIP codes (e.g. "San Francisco, CA 94107").
   if (
     /^\d{5}$/.test(code) &&
     (US_STATE_ZIP_BEFORE_RE.test(before) ||
@@ -165,9 +154,6 @@ function isExcludedByContext(
     return true;
   }
 
-  // Reject copyright / corporate / calendar years (e.g. "© 2026 Linear",
-  // "Acme Inc. 2026", "in 2026", "03/21/2027") while still allowing explicit
-  // OTPs like "Your PIN is 2026".
   if (
     /^(?:19|20)\d{2}$/.test(code) &&
     (COPYRIGHT_OR_DATE_YEAR_RE.test(before) ||
@@ -232,8 +218,7 @@ function alnumCandidates(text: string): Candidate[] {
     const left = match[1] ?? '';
     const right = match[2] ?? '';
     const code = `${left}${right}`;
-    // Require both halves to contain mixed letters+digits (e.g. "AB34 CD56")
-    // so English words like "CODE 1234" or "USE 1234" are never glued together.
+    // Require both halves to mix letters and digits so "CODE 1234" isn't glued.
     const bothMixed =
       /[A-Z]/.test(left) &&
       /\d/.test(left) &&
@@ -332,8 +317,6 @@ function closestCode(
   return best?.code ?? null;
 }
 
-// Keeps the original add-on's "Acme: 445566" behavior for short texts that
-// never say "code" but still put a single numeric OTP after a non-URL, non-time colon.
 function colonFallback(text: string, found: Candidate[]): string | null {
   const plainNumeric = found.filter((c) => c.kind === 'numeric');
   if (text.length > 120 || plainNumeric.length !== 1) return null;
@@ -344,7 +327,6 @@ function colonFallback(text: string, found: Candidate[]): string | null {
   while (searchFrom >= 0) {
     const colon = text.lastIndexOf(':', searchFrom);
     if (colon === -1 || only.start - colon > 30) return null;
-    // Skip timestamp colons like "10:30".
     const prev = text[colon - 1] ?? '';
     const next = text[colon + 1] ?? '';
     if (/\d/.test(prev) && /\d/.test(next)) {
@@ -352,7 +334,6 @@ function colonFallback(text: string, found: Candidate[]): string | null {
       continue;
     }
     const between = text.slice(colon + 1, only.start);
-    // Reject sentence boundaries or currency symbols between colon and number.
     if (/[.!?$€£¥₹]/.test(between)) return null;
     const beforeColon = sameLineBefore(text, colon, 32);
     if (COLON_EXCLUDED_BEFORE_RE.test(beforeColon)) return null;
@@ -398,9 +379,7 @@ export function explainCode(text: string): {
   code: string | null;
   candidates: string[];
 } {
-  // Strip invisible zero-width characters & soft hyphens, normalize Unicode
-  // dashes and thin spaces, and collapse horizontal whitespace while preserving
-  // line breaks so a code on line 1 never merges with a year/number on line 2.
+  // Preserve newlines so codes on one line never merge with numbers on the next.
   const linePreserved = text
     .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
     .replace(/[\u2010-\u2015\u2212]/g, '-')

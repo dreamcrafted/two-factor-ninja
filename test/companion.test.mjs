@@ -121,7 +121,9 @@ test('companionToCodeSource, classifyNativeDisconnect, and buildNativeHostManife
     'not-installed',
   );
   assert.equal(
-    classifyNativeDisconnect('No such native application com.darkfill.companion'),
+    classifyNativeDisconnect(
+      'No such native application com.darkfill.companion',
+    ),
     'not-installed',
   );
   assert.equal(
@@ -149,22 +151,35 @@ test('companionToCodeSource, classifyNativeDisconnect, and buildNativeHostManife
 
 test('classifyNativeDisconnect separates forbidden permission errors and buildNativeHostManifest validates inputs', () => {
   assert.equal(
-    classifyNativeDisconnect('Access to the specified native messaging host is forbidden.'),
+    classifyNativeDisconnect(
+      'Access to the specified native messaging host is forbidden.',
+    ),
     'disconnected',
   );
   assert.throws(() =>
-    buildNativeHostManifest('chrome', 'relative/path', 'abcdefghijklmnopqrstuvwxyzabcdef'),
+    buildNativeHostManifest(
+      'chrome',
+      'relative/path',
+      'abcdefghijklmnopqrstuvwxyzabcdef',
+    ),
   );
   assert.throws(() =>
-    buildNativeHostManifest('chrome', '/usr/local/bin/host', 'bad-id/../../evil'),
+    buildNativeHostManifest(
+      'chrome',
+      '/usr/local/bin/host',
+      'bad-id/../../evil',
+    ),
   );
   assert.throws(() =>
-    buildNativeHostManifest('firefox', '/usr/local/bin/host', 'bad id with spaces'),
+    buildNativeHostManifest(
+      'firefox',
+      '/usr/local/bin/host',
+      'bad id with spaces',
+    ),
   );
 });
 
-test('P1 #26 & P3: companion validators reject control/BiDi chars, duplicate capabilities, extreme timestamps, UNC/traversal paths, and invalid Firefox IDs', () => {
-  // Control chars & BiDi override rejected across event fields
+test('companion validators reject control/BiDi chars, duplicate capabilities, extreme timestamps, UNC/traversal paths, and invalid Firefox IDs', () => {
   assert.equal(
     isCompanionCodeEvent({
       type: 'companion-code',
@@ -197,7 +212,6 @@ test('P1 #26 & P3: companion validators reject control/BiDi chars, duplicate cap
     false,
   );
 
-  // Duplicate capabilities rejected
   assert.equal(
     isCompanionPongEvent({
       type: 'companion-pong',
@@ -218,23 +232,37 @@ test('P1 #26 & P3: companion validators reject control/BiDi chars, duplicate cap
     false,
   );
 
-  // UNC paths & traversal rejected
   assert.throws(() =>
-    buildNativeHostManifest('firefox', '//evil.example/share/host.exe', 'darkfill@localhost'),
+    buildNativeHostManifest(
+      'firefox',
+      '//evil.example/share/host.exe',
+      'darkfill@localhost',
+    ),
   );
   assert.throws(() =>
-    buildNativeHostManifest('firefox', '\\\\evil.example\\share\\host.exe', 'darkfill@localhost'),
+    buildNativeHostManifest(
+      'firefox',
+      '\\\\evil.example\\share\\host.exe',
+      'darkfill@localhost',
+    ),
   );
   assert.throws(() =>
-    buildNativeHostManifest('firefox', '/usr/bin/../../../tmp/evil', 'darkfill@localhost'),
+    buildNativeHostManifest(
+      'firefox',
+      '/usr/bin/../../../tmp/evil',
+      'darkfill@localhost',
+    ),
   );
 
-  // Invalid Firefox IDs rejected; Pro Gecko ID & valid UUID accepted
   assert.throws(() =>
     buildNativeHostManifest('firefox', '/usr/local/bin/host', '@'),
   );
   assert.throws(() =>
-    buildNativeHostManifest('firefox', '/usr/local/bin/host', '{------------------------------------}'),
+    buildNativeHostManifest(
+      'firefox',
+      '/usr/local/bin/host',
+      '{------------------------------------}',
+    ),
   );
   const proManifest = buildNativeHostManifest(
     'firefox',
@@ -255,7 +283,6 @@ test('P1 #26 & P3: companion validators reject control/BiDi chars, duplicate cap
 });
 
 test('companion boundary lengths, capabilities cap, timestamps, BiDi chars, Windows paths, and extension ID checks', () => {
-  // sender (80 vs 81), preview (240 vs 241), messageId (128 vs 129)
   const baseCode = {
     type: 'companion-code',
     code: '482913',
@@ -266,13 +293,24 @@ test('companion boundary lengths, capabilities cap, timestamps, BiDi chars, Wind
     receivedAt: 0,
   };
   assert.equal(isCompanionCodeEvent(baseCode), true);
-  assert.equal(isCompanionCodeEvent({ ...baseCode, sender: 'a'.repeat(81) }), false);
-  assert.equal(isCompanionCodeEvent({ ...baseCode, preview: 'b'.repeat(241) }), false);
-  assert.equal(isCompanionCodeEvent({ ...baseCode, messageId: 'c'.repeat(129) }), false);
+  assert.equal(
+    isCompanionCodeEvent({ ...baseCode, sender: 'a'.repeat(81) }),
+    false,
+  );
+  assert.equal(
+    isCompanionCodeEvent({ ...baseCode, preview: 'b'.repeat(241) }),
+    false,
+  );
+  assert.equal(
+    isCompanionCodeEvent({ ...baseCode, messageId: 'c'.repeat(129) }),
+    false,
+  );
 
-  // negative, NaN, and >year-2100 receivedAt rejected
   assert.equal(isCompanionCodeEvent({ ...baseCode, receivedAt: -1 }), false);
-  assert.equal(isCompanionCodeEvent({ ...baseCode, receivedAt: Number.NaN }), false);
+  assert.equal(
+    isCompanionCodeEvent({ ...baseCode, receivedAt: Number.NaN }),
+    false,
+  );
   assert.equal(
     isCompanionCodeEvent({ ...baseCode, receivedAt: 4_102_444_800_000 }),
     true,
@@ -282,8 +320,14 @@ test('companion boundary lengths, capabilities cap, timestamps, BiDi chars, Wind
     false,
   );
 
-  // BiDi control chars (LRM, RLM, isolates U+2066..U+2069) rejected
-  for (const ch of ['\u200E', '\u200F', '\u2066', '\u2067', '\u2068', '\u2069']) {
+  for (const ch of [
+    '\u200E',
+    '\u200F',
+    '\u2066',
+    '\u2067',
+    '\u2068',
+    '\u2069',
+  ]) {
     assert.equal(
       isCompanionCodeEvent({ ...baseCode, sender: `Apple${ch}ID` }),
       false,
@@ -300,7 +344,6 @@ test('companion boundary lengths, capabilities cap, timestamps, BiDi chars, Wind
     );
   }
 
-  // version/platform (40 vs 41), lastError (200 vs 201), capabilities.length > 8
   assert.equal(
     isCompanionPongEvent({
       type: 'companion-pong',
@@ -358,13 +401,15 @@ test('companion boundary lengths, capabilities cap, timestamps, BiDi chars, Wind
     false,
   );
 
-  // Windows absolute path accepted; relative drive path rejected
   const winManifest = buildNativeHostManifest(
     'chrome',
     'C:\\Program Files\\Two Factor Ninja\\host.exe',
     'abcdefghijklmnopqrstuvwxyzabcdef',
   );
-  assert.equal(winManifest.path, 'C:\\Program Files\\Two Factor Ninja\\host.exe');
+  assert.equal(
+    winManifest.path,
+    'C:\\Program Files\\Two Factor Ninja\\host.exe',
+  );
   assert.throws(() =>
     buildNativeHostManifest(
       'chrome',
@@ -373,7 +418,6 @@ test('companion boundary lengths, capabilities cap, timestamps, BiDi chars, Wind
     ),
   );
 
-  // Chrome uppercase / wrong-length IDs rejected
   assert.throws(() =>
     buildNativeHostManifest(
       'chrome',
@@ -396,7 +440,6 @@ test('companion boundary lengths, capabilities cap, timestamps, BiDi chars, Wind
     ),
   );
 
-  // Firefox ID boundary length 128 accepted vs 129 rejected
   const okFfId = `${'a'.repeat(118)}@localhost`;
   assert.equal(okFfId.length, 128);
   assert.deepEqual(

@@ -6,7 +6,6 @@ export interface DomainMatchResult {
 interface BrandGroup {
   brand: string;
   domains: readonly string[];
-  /** Additional sender/display labels that map to this brand group. */
   labels?: readonly string[];
 }
 
@@ -198,8 +197,7 @@ const BRAND_GROUPS: readonly BrandGroup[] = [
   },
 ] as const;
 
-// Brands whose names are also common English words or payment/store terms and
-// should only trigger preview fallback when framed in explicit auth context.
+// Common-word brands require explicit auth context in preview fallback.
 const AMBIGUOUS_PREVIEW_BRANDS = new Set([
   'wise',
   'chase',
@@ -218,16 +216,12 @@ const AMBIGUOUS_PREVIEW_BRANDS = new Set([
   'x',
 ]);
 
-// Payment / app-store phrases in SMS/email previews that mention Apple/Google
-// even when the authenticating service is an unrelated bank or merchant.
+// Strip wallet/store phrases so unrelated bank codes don't match Apple/Google.
 const PREVIEW_PAYMENT_STORE_PHRASES =
   /\b(?:apple\s+(?:pay|wallet|store)|google\s+(?:pay|play|wallet)|samsung\s+pay|amazon\s+pay)\b/gi;
 
-// Multi-part public suffixes AND multi-tenant static/app hosting suffixes so
-// eTLD+1 extraction isolates tenant subdomains (e.g. evil-phish.github.io ->
-// evil-phish.github.io, auth.barclays.co.uk -> barclays.co.uk).
+// Includes multi-tenant hosting suffixes so tenant subdomains never collapse to parent brand.
 const MULTI_PART_SUFFIXES = new Set([
-  // Multi-tenant hosting platforms (must never collapse to parent brand)
   'github.io',
   'vercel.app',
   'notion.site',
@@ -242,7 +236,6 @@ const MULTI_PART_SUFFIXES = new Set([
   'fly.dev',
   'onrender.com',
   'azurewebsites.net',
-  // Multi-part country-code public suffixes
   'co.uk',
   'org.uk',
   'gov.uk',
@@ -361,8 +354,7 @@ const GENERIC_EMAIL_DOMAINS = new Set([
   'mandrillapp',
 ]);
 
-// Generic infra / TLD-like short domain labels that should not be treated as
-// brand identities when derived from short (<4 char) email domains.
+// Ignore infra/TLD-like labels when deriving identity from short email domains.
 const SHORT_DOMAIN_STOPLIST = new Set([
   'com',
   'net',
@@ -444,8 +436,7 @@ const SHORT_DOMAIN_STOPLIST = new Set([
   'ie',
 ]);
 
-// Single-tenant SSO IdP suffixes where `<brand>.<idp>` or `<brand>.<region>.auth0.com`
-// legitimately hosts a brand's authentication page.
+// Single-tenant IdPs where <brand>.<idp> legitimately hosts brand auth.
 const SINGLE_TENANT_IDP_SUFFIXES = new Set([
   'okta.com',
   'oktapreview.com',
@@ -456,11 +447,8 @@ const SINGLE_TENANT_IDP_SUFFIXES = new Set([
 const AUTH0_REGIONS = new Set(['us', 'eu', 'au', 'jp', 'uk', 'ca']);
 
 interface ParsedDomain {
-  /** Full eTLD+1 registrable domain, e.g. `barclays.co.uk` or `github.com`. */
   domain: string;
-  /** Left-most registrable label, e.g. `barclays` or `github`. */
   label: string;
-  /** Public suffix / TLD, e.g. `co.uk` or `com`. */
   suffix: string;
 }
 
@@ -506,7 +494,7 @@ for (const group of BRAND_GROUPS) {
     if (!BRAND_BY_NAME.has(token)) {
       BRAND_BY_NAME.set(token, group);
     }
-    // Never add single-character brand tokens (like "x") to free-text patterns.
+    // Exclude single-char tokens (e.g. "x") from free-text brand regexes.
     if (token.length >= 2) {
       BRAND_PATTERNS.push({
         brand: group.brand,
@@ -532,11 +520,11 @@ function parseIpv4(host: string): [number, number, number, number] | null {
 
 function isLocalIpv4(octets: [number, number, number, number]): boolean {
   const [a, b] = octets;
-  if (a === 127) return true; // Loopback 127.0.0.0/8
-  if (a === 10) return true; // RFC 1918 10.0.0.0/8
-  if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918 172.16.0.0/12
-  if (a === 192 && b === 168) return true; // RFC 1918 192.168.0.0/16
-  if (a === 169 && b === 254) return true; // Link-local 169.254.0.0/16
+  if (a === 127) return true;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
   return false;
 }
 
@@ -603,7 +591,6 @@ function isLocalIpv6(raw: string): boolean {
   if (!groups) return false;
   const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] =
     groups;
-  // Loopback ::1
   if (
     g0 === 0 &&
     g1 === 0 &&
@@ -616,7 +603,6 @@ function isLocalIpv6(raw: string): boolean {
   ) {
     return true;
   }
-  // IPv4-mapped ::ffff:a.b.c.d
   if (
     g0 === 0 &&
     g1 === 0 &&
@@ -627,9 +613,7 @@ function isLocalIpv6(raw: string): boolean {
   ) {
     return isLocalIpv4([g6 >> 8, g6 & 0xff, g7 >> 8, g7 & 0xff]);
   }
-  // ULA fc00::/7
   if ((g0 & 0xfe00) === 0xfc00) return true;
-  // Link-local fe80::/10
   if ((g0 & 0xffc0) === 0xfe80) return true;
   return false;
 }
@@ -657,9 +641,7 @@ export function isLocalOrIpHost(host: string): boolean {
 }
 
 function extractSenderEmailHost(senderLower: string): string | null {
-  // Prefer the LAST angle-bracketed email address (`Display <real@domain>`) so
-  // a spoofed email in the display name (`support@evil.com <noreply@bank.co.uk>`)
-  // cannot hijack domain extraction.
+  // Use the last angle-bracketed email to prevent display-name spoofing.
   let lastAngle: string | null = null;
   for (const match of senderLower.matchAll(/<[^<>\s@]+@([a-z0-9.-]+)>/g)) {
     if (match[1]) lastAngle = match[1];
@@ -675,7 +657,6 @@ function extractSenderEmailHost(senderLower: string): string | null {
 interface SenderIdentity {
   brand: string;
   group: BrandGroup | null;
-  /** Exact eTLD+1 from the sender's email header when not a known brand group. */
   exactDomain: string | null;
 }
 
@@ -684,13 +665,11 @@ function matchesAmbiguousPreviewBrand(
   tokenPattern: RegExp,
 ): boolean {
   const source = tokenPattern.source;
-  // Leading brand prefix: "Wise: 123456..." or "Chase - your code"
   if (
     new RegExp(`^\\s*${source}\\s*[:\\-\u2013\u2014]`, 'i').test(previewClean)
   ) {
     return true;
   }
-  // Framed in auth context: "Your Chase code", "Sign in to Linear", "Apple ID verification"
   const afterAuth = new RegExp(
     `(?:your|for|from|sign[-\\s]?in\\s+to|log[-\\s]?in\\s+to|login\\s+to|welcome\\s+to)\\s+${source}\\b`,
     'i',
@@ -817,24 +796,21 @@ export function matchSenderToHost(
 
   const pageParsed = parseDomain(normalizedHost);
   if (!pageParsed) {
-    // Public IP literals or malformed hosts must fail closed against known brands.
+    // Fail closed for public IP literals and malformed hosts against known brands.
     return { status: 'mismatch', brand };
   }
 
-  // 1. Exact eTLD+1 match against sender's email domain (e.g. barclays.co.uk ->
-  //    online.barclays.co.uk, acme.test -> auth.acme.test, ibm.com -> login.ibm.com).
+  // Match full eTLD+1 against sender's email domain.
   if (identity.exactDomain && pageParsed.domain === identity.exactDomain) {
     return { status: 'match', brand };
   }
 
-  // 2. Canonical brand domain group match (full eTLD+1, never TLD-stripped so
-  //    github.ru / paypal.xyz / evil.github.io all fail closed as mismatch).
+  // Match full eTLD+1 so lookalike TLDs and tenant subdomains fail closed.
   if (identity.group) {
     if (identity.group.domains.includes(pageParsed.domain)) {
       return { status: 'match', brand };
     }
-    // RFC 2606 `.test` reserved TLD support for hermetic local testing when
-    // sender had no conflicting non-`.test` email domain.
+    // Allow RFC 2606 .test hosts when sender has no conflicting non-.test domain.
     if (
       pageParsed.suffix === 'test' &&
       (!identity.exactDomain || identity.exactDomain.endsWith('.test'))
@@ -846,7 +822,7 @@ export function matchSenderToHost(
     }
   }
 
-  // 3. Corporate SSO IdP tenant subdomains (`<brand>.okta.com`, `<brand>.*.auth0.com`, etc.).
+  // Allow single-tenant corporate SSO IdP subdomains.
   const ssoTenant = extractSsoTenant(normalizedHost);
   if (ssoTenant) {
     const validLabels = candidateLabelsForIdentity(identity);

@@ -1,4 +1,5 @@
 import { isOtpCode } from './extract-code';
+import { hasBidiOrControlChar, isRecord } from './html-utils';
 import { isSafeMagicLink } from './magic-link';
 
 export const COMPANION_HOST_NAME = 'com.darkfill.companion';
@@ -47,33 +48,14 @@ export interface CompanionStatusReply {
   lastError: string;
 }
 
-// Year 2100-01-01T00:00:00Z in epoch ms; rejects arbitrary non-epoch numbers like 1e300.
+// 2100-01-01T00:00:00Z cap rejects non-epoch numbers like 1e300.
 const MAX_EPOCH_MS = 4_102_444_800_000;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function hasControlChars(value: string): boolean {
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (
-      code < 32 ||
-      code === 127 ||
-      (code >= 0x202a && code <= 0x202e) ||
-      (code >= 0x2066 && code <= 0x2069) ||
-      code === 0x200e ||
-      code === 0x200f
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
 
 function isCleanBoundedString(value: unknown, max: number): value is string {
   return (
-    typeof value === 'string' && value.length <= max && !hasControlChars(value)
+    typeof value === 'string' &&
+    value.length <= max &&
+    !hasBidiOrControlChar(value)
   );
 }
 
@@ -197,8 +179,8 @@ export function classifyNativeDisconnect(
 }
 
 function isAbsolutePath(value: string): boolean {
-  if (value.length === 0 || hasControlChars(value)) return false;
-  // Reject UNC network paths (//host/share or \\host\share) and `..` traversal.
+  if (value.length === 0 || hasBidiOrControlChar(value)) return false;
+  // Reject UNC network paths and .. traversal.
   if (value.startsWith('//') || value.startsWith('\\\\')) return false;
   if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value)) return false;
   return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value);
@@ -225,7 +207,7 @@ export function buildNativeHostManifest(
     extensionId.length === 0 ||
     extensionId.length > 128 ||
     /\s/.test(extensionId) ||
-    hasControlChars(extensionId) ||
+    hasBidiOrControlChar(extensionId) ||
     (!FIREFOX_EMAIL_ID_RE.test(extensionId) &&
       !FIREFOX_UUID_ID_RE.test(extensionId))
   ) {

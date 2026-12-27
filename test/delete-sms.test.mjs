@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { DELETE_DELAY_MS } from '../dist-test/delete-delay.mjs';
 import {
   canTrashIncomingOnlyThread,
   confirmsRecoverableChatTrash,
@@ -52,15 +52,33 @@ test('only a single-message delete dialog can be confirmed', () => {
 });
 
 test('confirmsSingleMessageDelete rejects plural, bulk, and thread dialogs', () => {
-  assert.equal(confirmsSingleMessageDelete('Delete 2 messages?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete these messages?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete all messages?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete selected message?', 'Delete'), false);
   assert.equal(
-    confirmsSingleMessageDelete('Delete this thread? All messages will be permanently deleted.', 'Delete'),
+    confirmsSingleMessageDelete('Delete 2 messages?', 'Delete'),
     false,
   );
-  assert.equal(confirmsSingleMessageDelete('Delete 2 message?', 'Delete'), false);
+  assert.equal(
+    confirmsSingleMessageDelete('Delete these messages?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete all messages?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete selected message?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete(
+      'Delete this thread? All messages will be permanently deleted.',
+      'Delete',
+    ),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete 2 message?', 'Delete'),
+    false,
+  );
 });
 
 test('pickCodeBubble prefers keyword-matched OTP bubble over incidental number bubble', () => {
@@ -71,7 +89,7 @@ test('pickCodeBubble prefers keyword-matched OTP bubble over incidental number b
   assert.equal(pickCodeBubble(bubbles, '2026'), 0);
 });
 
-test('P1 #12c: pickCodeBubble never deletes non-OTP bubbles matching only as incidental numbers', () => {
+test('pickCodeBubble never deletes non-OTP bubbles matching only as incidental numbers', () => {
   assert.equal(
     pickCodeBubble(
       [
@@ -93,12 +111,27 @@ test('P1 #12c: pickCodeBubble never deletes non-OTP bubbles matching only as inc
   );
 });
 
-test('P1 #13 & P2 #7: confirmsSingleMessageDelete blocks 10-19/100+/message(s)/history dialogs and supports localized single-message dialogs', () => {
-  assert.equal(confirmsSingleMessageDelete('Delete 10 message(s)?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete 12 messages?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete 100 message?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete message(s)?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete message history?', 'Delete'), false);
+test('confirmsSingleMessageDelete blocks multi-number/message(s)/history dialogs and supports localized single-message dialogs', () => {
+  assert.equal(
+    confirmsSingleMessageDelete('Delete 10 message(s)?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete 12 messages?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete 100 message?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete message(s)?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete message history?', 'Delete'),
+    false,
+  );
   assert.equal(
     confirmsSingleMessageDelete(
       'Delete this group? Message history will be permanently removed.',
@@ -106,38 +139,91 @@ test('P1 #13 & P2 #7: confirmsSingleMessageDelete blocks 10-19/100+/message(s)/h
     ),
     false,
   );
-  assert.equal(confirmsSingleMessageDelete('Delete contact message archive?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete entire message backup?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete multiple message items?', 'Delete'), false);
-  assert.equal(confirmsSingleMessageDelete('Delete this message for everyone?', 'Delete'), false);
+  assert.equal(
+    confirmsSingleMessageDelete('Delete contact message archive?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete entire message backup?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete multiple message items?', 'Delete'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Delete this message for everyone?', 'Delete'),
+    false,
+  );
 
-  // "Delete for me" and localized single-message dialogs
-  assert.equal(confirmsSingleMessageDelete('Delete this message?', 'Delete for me'), true);
-  assert.equal(confirmsSingleMessageDelete('¿Eliminar este mensaje?', 'Eliminar'), true);
-  assert.equal(confirmsSingleMessageDelete('¿Eliminar esta conversación?', 'Eliminar'), false);
-  assert.equal(confirmsSingleMessageDelete('Supprimer ce message ?', 'Supprimer'), true);
-  assert.equal(confirmsSingleMessageDelete('Supprimer cette conversation ?', 'Supprimer'), false);
-  assert.equal(confirmsSingleMessageDelete('Diese Nachricht löschen?', 'Löschen'), true);
-  assert.equal(confirmsSingleMessageDelete('Diese Nachrichten löschen?', 'Löschen'), false);
-  assert.equal(confirmsSingleMessageDelete('このメッセージを削除しますか？', '削除'), true);
-  assert.equal(confirmsSingleMessageDelete('2件のメッセージを削除しますか？', '削除'), false);
-  assert.equal(confirmsSingleMessageDelete('이 메시지를 삭제할까요?', '삭제'), true);
-  assert.equal(confirmsSingleMessageDelete('Удалить это сообщение?', 'Удалить'), true);
-  assert.equal(confirmsSingleMessageDelete('Удалить все сообщения?', 'Удалить'), false);
+  assert.equal(
+    confirmsSingleMessageDelete('Delete this message?', 'Delete for me'),
+    true,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('¿Eliminar este mensaje?', 'Eliminar'),
+    true,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('¿Eliminar esta conversación?', 'Eliminar'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Supprimer ce message ?', 'Supprimer'),
+    true,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Supprimer cette conversation ?', 'Supprimer'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Diese Nachricht löschen?', 'Löschen'),
+    true,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Diese Nachrichten löschen?', 'Löschen'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('このメッセージを削除しますか？', '削除'),
+    true,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('2件のメッセージを削除しますか？', '削除'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('이 메시지를 삭제할까요?', '삭제'),
+    true,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Удалить это сообщение?', 'Удалить'),
+    true,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Удалить все сообщения?', 'Удалить'),
+    false,
+  );
 });
 
 test('confirmsSingleMessageDelete rejects empty and non-Latin global dialogs; textHasCode vs pickCodeBubble; DELETE_DELAY_MS', () => {
-  // Empty / whitespace-only dialogs rejected
   assert.equal(confirmsSingleMessageDelete('', 'Delete'), false);
   assert.equal(confirmsSingleMessageDelete('   ', 'Delete'), false);
 
-  // Non-Latin global reject terms
   assert.equal(confirmsSingleMessageDelete('删除此对话？', '删除'), false);
-  assert.equal(confirmsSingleMessageDelete('この会話を削除しますか？', '削除'), false);
-  assert.equal(confirmsSingleMessageDelete('이 대화를 삭제할까요?', '삭제'), false);
-  assert.equal(confirmsSingleMessageDelete('Удалить историю сообщений?', 'Удалить'), false);
+  assert.equal(
+    confirmsSingleMessageDelete('この会話を削除しますか？', '削除'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('이 대화를 삭제할까요?', '삭제'),
+    false,
+  );
+  assert.equal(
+    confirmsSingleMessageDelete('Удалить историю сообщений?', 'Удалить'),
+    false,
+  );
 
-  // Secondary candidate matches textHasCode but NOT pickCodeBubble
   const twoNumberBubble = 'Your code is 123456. Also 998877.';
   assert.equal(textHasCode(twoNumberBubble, '998877'), true);
   assert.equal(
@@ -149,16 +235,7 @@ test('confirmsSingleMessageDelete rejects empty and non-Latin global dialogs; te
     0,
   );
 
-  // DELETE_DELAY_MS constant check (without requiring dist-test bundling for delete-delay.ts)
-  const delaySource = readFileSync(
-    new URL('../src/delete-delay.ts', import.meta.url),
-    'utf8',
-  );
-  const match = /export\s+const\s+DELETE_DELAY_MS\s*=\s*([\d_]+)\s*;/.exec(
-    delaySource,
-  );
-  assert.ok(match && match[1]);
-  assert.equal(Number(match[1].replaceAll('_', '')), 5_000);
+  assert.equal(DELETE_DELAY_MS, 5_000);
 });
 
 test('canTrashIncomingOnlyThread allows incoming-only OTP threads and blocks outgoing/empty/non-OTP', () => {
@@ -212,16 +289,11 @@ test('confirmsRecoverableChatTrash confirms exact Google Messages trash dialog a
     confirmsRecoverableChatTrash(realDialog, 'Move to trash', '70924'),
     true,
   );
-  assert.equal(
-    confirmsRecoverableChatTrash(realDialog, 'Move to trash'),
-    true,
-  );
-  // Wrong sender rejected
+  assert.equal(confirmsRecoverableChatTrash(realDialog, 'Move to trash'), true);
   assert.equal(
     confirmsRecoverableChatTrash(realDialog, 'Move to trash', '72975'),
     false,
   );
-  // Permanent deletes rejected
   assert.equal(
     confirmsRecoverableChatTrash(
       'Delete this conversation? This cannot be undone.',
@@ -238,7 +310,6 @@ test('confirmsRecoverableChatTrash confirms exact Google Messages trash dialog a
     ),
     false,
   );
-  // Bulk / plural rejected
   assert.equal(
     confirmsRecoverableChatTrash(
       'Move 2 chats to trash?',
@@ -255,7 +326,6 @@ test('confirmsRecoverableChatTrash confirms exact Google Messages trash dialog a
     ),
     false,
   );
-  // Block & report spam rejected
   assert.equal(
     confirmsRecoverableChatTrash(
       'Block & report spam for chat with 70924 and move to trash?',
@@ -264,7 +334,6 @@ test('confirmsRecoverableChatTrash confirms exact Google Messages trash dialog a
     ),
     false,
   );
-  // Non-trash button rejected
   assert.equal(
     confirmsRecoverableChatTrash(realDialog, 'Cancel', '70924'),
     false,
