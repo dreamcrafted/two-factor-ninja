@@ -1332,3 +1332,413 @@ test('extractMagicLink strips HTML comments before slicing and supports non-Engl
     }
   });
 });
+
+test('extractMagicLink supports all 20 languages (including PT-BR/PT-PT and ZH-CN/ZH-TW) and enforces localized safety filters', () => {
+  const positiveCases = [
+    [
+      'pt_BR',
+      'Use este link mágico para fazer login na sua conta.',
+      '<a href="https://auth.acme.example/magic?token=PtBrTok123456">Entrar</a>',
+    ],
+    [
+      'pt_PT',
+      'Utilize esta ligação mágica para iniciar sessão.',
+      '<a href="https://auth.acme.example/magic?token=PtPtTok123456">Iniciar sessão</a>',
+    ],
+    [
+      'es',
+      'Usa este enlace de inicio de sesión para continuar.',
+      '<a href="https://auth.acme.example/magic?token=EsTok12345678">Iniciar sesión</a>',
+    ],
+    [
+      'fr',
+      'Utilisez ce lien de connexion pour accéder à votre compte.',
+      '<a href="https://auth.acme.example/magic?token=FrTok12345678">Se connecter</a>',
+    ],
+    [
+      'zh_CN',
+      '请使用此魔法链接登录您的账户。',
+      '<a href="https://auth.acme.example/magic?token=ZhCnTok123456">登录</a>',
+    ],
+    [
+      'zh_TW',
+      '請使用此魔法連結登入您的帳戶。',
+      '<a href="https://auth.acme.example/magic?token=ZhTwTok123456">登入</a>',
+    ],
+    [
+      'de',
+      'Nutzen Sie diesen Bestätigungslink für Ihre Anmeldung.',
+      '<a href="https://auth.acme.example/magic?token=DeTok12345678">Anmelden</a>',
+    ],
+    [
+      'it',
+      'Usa questo link di accesso per entrare nel tuo account.',
+      '<a href="https://auth.acme.example/magic?token=ItTok12345678">Accedi</a>',
+    ],
+    [
+      'ja',
+      'このマジックリンクでサインインしてください。',
+      '<a href="https://auth.acme.example/magic?token=JaTok12345678">サインイン</a>',
+    ],
+    [
+      'ko',
+      '이 매직 링크로 계정에 로그인하세요.',
+      '<a href="https://auth.acme.example/magic?token=KoTok12345678">로그인</a>',
+    ],
+    [
+      'ru',
+      'Используйте эту ссылку для входа в аккаунт.',
+      '<a href="https://auth.acme.example/magic?token=RuTok12345678">Войти</a>',
+    ],
+    [
+      'nl',
+      'Gebruik deze magische link om in te loggen.',
+      '<a href="https://auth.acme.example/magic?token=NlTok12345678">Inloggen</a>',
+    ],
+    [
+      'pl',
+      'Użyj tego linku do logowania, aby wejść na konto.',
+      '<a href="https://auth.acme.example/magic?token=PlTok12345678">Zaloguj się</a>',
+    ],
+    [
+      'ar',
+      'استخدم رابط تسجيل الدخول هذا للوصول إلى حسابك.',
+      '<a href="https://auth.acme.example/magic?token=ArTok12345678">تسجيل الدخول</a>',
+    ],
+    [
+      'hi',
+      'अपने खाते में प्रवेश करने के लिए इस लॉगिन लिंक का उपयोग करें।',
+      '<a href="https://auth.acme.example/magic?token=HiTok12345678">लॉग इन करें</a>',
+    ],
+    [
+      'tr',
+      'Hesabınıza erişmek için bu giriş bağlantısını kullanın.',
+      '<a href="https://auth.acme.example/magic?token=TrTok12345678">Giriş yap</a>',
+    ],
+    [
+      'id',
+      'Gunakan tautan masuk ini untuk mengakses akun Anda.',
+      '<a href="https://auth.acme.example/magic?token=IdTok12345678">Masuk</a>',
+    ],
+    [
+      'vi',
+      'Sử dụng liên kết đăng nhập này để truy cập tài khoản của bạn.',
+      '<a href="https://auth.acme.example/magic?token=ViTok12345678">Đăng nhập</a>',
+    ],
+    [
+      'th',
+      'ใช้ลิงก์เข้าสู่ระบบนี้เพื่อเข้าใช้งานบัญชีของคุณ',
+      '<a href="https://auth.acme.example/magic?token=ThTok12345678">เข้าสู่ระบบ</a>',
+    ],
+    [
+      'sv',
+      'Använd den här inloggningslänken för att komma åt ditt konto.',
+      '<a href="https://auth.acme.example/magic?token=SvTok12345678">Logga in</a>',
+    ],
+    [
+      'uk',
+      'Скористайтеся цим посиланням для входу у свій акаунт.',
+      '<a href="https://auth.acme.example/magic?token=UkTok12345678">Увійти</a>',
+    ],
+  ];
+
+  for (const [lang, subject, html] of positiveCases) {
+    assert.match(
+      extractMagicLink(subject, html) ?? '',
+      /^https:\/\/auth\.acme\.example\/magic\?token=/,
+      `expected ${lang} magic link to extract`,
+    );
+  }
+
+  // Localized DESTRUCTIVE_TEXT must be rejected even on auth-shaped token URLs.
+  const destructiveLabels = [
+    ['pt_BR', 'Redefinir senha'],
+    ['pt_PT', 'Terminar sessão'],
+    ['es', 'Restablecer contraseña'],
+    ['fr', 'Réinitialiser le mot de passe'],
+    ['zh_CN', '重置密码'],
+    ['zh_TW', '重設密碼'],
+    ['de', 'Passwort zurücksetzen'],
+    ['it', 'Reimposta password'],
+    ['ja', 'パスワードをリセット'],
+    ['ko', '비밀번호 재설정'],
+    ['ru', 'Сбросить пароль'],
+    ['nl', 'Wachtwoord resetten'],
+    ['pl', 'Zresetuj hasło'],
+    ['ar', 'إعادة تعيين كلمة المرور'],
+    ['ar_cancel', 'إلغاء'],
+    ['hi', 'पासवर्ड रीसेट करें'],
+    ['tr', 'Şifreyi sıfırla'],
+    ['id', 'Atur ulang kata sandi'],
+    ['vi', 'Đặt lại mật khẩu'],
+    ['th', 'รีเซ็ตรหัสผ่าน'],
+    ['sv', 'Återställ lösenord'],
+    ['uk', 'Скинути пароль'],
+  ];
+  for (const [lang, label] of destructiveLabels) {
+    assert.equal(
+      extractMagicLink(
+        '',
+        `<a href="https://auth.acme.example/verify?token=Destruct12345">${label}</a>`,
+      ),
+      null,
+      `expected ${lang} destructive CTA "${label}" to be rejected`,
+    );
+  }
+
+  // Localized BARE_URL_SECURITY_ALERT_RE must reject bare URLs in security alerts.
+  const bareAlerts = [
+    ['pt_BR', 'Se não foi você, proteja sua conta:'],
+    ['pt_PT', 'Detetámos um novo início de sessão:'],
+    ['es', 'Si no fuiste tú, revisa tu cuenta:'],
+    ['fr', "Si ce n'était pas vous, sécurisez votre compte:"],
+    ['zh_CN', '如果不是您本人操作，请查看：'],
+    ['zh_TW', '若非您本人操作，請檢查：'],
+    ['de', 'Falls Sie das nicht waren, melden Sie es hier:'],
+    ['it', 'Se non sei stato tu, proteggi il tuo account:'],
+    ['ja', '身に覚えがない場合はこちら:'],
+    ['ko', '본인이 아닌 경우 즉시 확인하세요:'],
+    ['ru', 'Если это были не вы, проверьте активность:'],
+    ['nl', 'Als jij dit niet was, controleer je account:'],
+    ['pl', 'Jeśli to nie Ty, zabezpiecz konto:'],
+    ['ar', 'إذا لم تكن أنت، يرجى تأمين حسابك:'],
+    ['hi', 'यदि यह आप नहीं थे, तो अपना खाता सुरक्षित करें:'],
+    ['tr', 'Bu siz değilseniz hesabınızı güvenceye alın:'],
+    ['id', 'Jika ini bukan Anda, amankan akun Anda:'],
+    ['vi', 'Nếu đây không phải bạn, hãy bảo vệ tài khoản:'],
+    ['th', 'หากไม่ใช่คุณ โปรดตรวจสอบบัญชีของคุณ:'],
+    ['sv', 'Om det inte var du, skydda ditt konto:'],
+    ['uk', 'Якщо це були не ви, захистіть акаунт:'],
+  ];
+  for (const [lang, prefix] of bareAlerts) {
+    assert.equal(
+      extractMagicLink(
+        `${prefix} https://auth.acme.example/verify?token=AlertTok12345`,
+      ),
+      null,
+      `expected ${lang} security alert bare URL to be rejected`,
+    );
+  }
+
+  // Localized NON_AUTH_CTA_TEXT must reject transactional CTAs even on tracker URLs.
+  const nonAuthCtas = [
+    ['pt_BR', 'Entrar para ver saldo'],
+    ['pt_PT', 'Iniciar sessão para ver fatura'],
+    ['es', 'Iniciar sesión para ver factura'],
+    ['fr', 'Se connecter pour voir la facture'],
+    ['zh_CN', '登录查看账单'],
+    ['zh_TW', '登入查看帳單'],
+    ['de', 'Anmelden und Rechnung ansehen'],
+    ['it', 'Accedi per visualizza fattura'],
+    ['ja', 'ログインして請求書を表示'],
+    ['ko', '로그인하여 청구서 보기'],
+    ['ru', 'Войти чтобы посмотреть баланс'],
+    ['nl', 'Inloggen om factuur bekijken'],
+    ['pl', 'Zaloguj się, aby zobaczyć fakturę'],
+    ['ar', 'تسجيل الدخول لـ عرض الفاتورة'],
+    ['hi', 'लॉग इन करें और बिल देखें'],
+    ['tr', 'Giriş yap ve fatura görüntüle'],
+    ['id', 'Masuk untuk lihat tagihan'],
+    ['vi', 'Đăng nhập để xem hóa đơn'],
+    ['th', 'เข้าสู่ระบบเพื่อดูใบแจ้งหนี้'],
+    ['sv', 'Logga in för att visa faktura'],
+    ['uk', 'Увійти, щоб переглянути рахунок'],
+  ];
+  for (const [lang, label] of nonAuthCtas) {
+    assert.equal(
+      extractMagicLink(
+        '',
+        `<a href="https://u123.ct.sendgrid.net/ls/click?upn=u001.x9K2">${label}</a>`,
+      ),
+      null,
+      `expected ${lang} non-auth CTA "${label}" to be rejected`,
+    );
+  }
+
+  // Localized NEGATIVE_TRANSACTIONAL_INTENT_RE suppresses weak sign-in intent.
+  const negTransactional = [
+    ['pt_BR', 'Sua fatura mensal está pronta. Entrar para conferir.'],
+    ['pt_PT', 'A sua fatura está disponível. Iniciar sessão para consultar.'],
+    ['es', 'Tu factura está disponible. Iniciar sesión para revisar.'],
+    ['fr', 'Votre facture mensuelle est prête. Se connecter pour voir.'],
+    ['zh_CN', '您的账单已生成，请登录查看。'],
+    ['zh_TW', '您的帳單已就緒，請登入查看。'],
+    ['de', 'Ihre Rechnung ist bereit. Anmelden zum Prüfen.'],
+    ['it', 'La tua fattura è pronta. Accedi per consultare.'],
+    ['ja', '請求書が発行されました。ログインして確認してください。'],
+    ['ko', '청구서가 준비되었습니다. 로그인하여 확인하세요.'],
+    ['ru', 'Выписка готова. Войти в личный кабинет.'],
+    ['nl', 'Uw factuur staat klaar. Inloggen om te bekijken.'],
+    ['pl', 'Twoja faktura jest gotowa. Zaloguj się, aby sprawdzić.'],
+    ['ar', 'كشف الحساب جاهز. تسجيل الدخول للمراجعة.'],
+    ['hi', 'आपका स्टेटमेंट तैयार है। लॉग इन करें।'],
+    ['tr', 'Hesap özeti hazır. Giriş yap ve incele.'],
+    ['id', 'Konfirmasi pesanan Anda. Masuk untuk melihat.'],
+    ['vi', 'Hóa đơn của bạn đã sẵn sàng. Đăng nhập để kiểm tra.'],
+    ['th', 'ใบแจ้งหนี้ของคุณพร้อมแล้ว เข้าสู่ระบบเพื่อดูรายละเอียด'],
+    ['sv', 'Din faktura är klar. Logga in för att kontrollera.'],
+    ['uk', 'Ваша виписка готова. Увійти для перегляду.'],
+  ];
+  for (const [lang, text] of negTransactional) {
+    assert.equal(
+      extractMagicLink(
+        text,
+        `<p>${text}</p><a href="https://app.example/auth/session?token=aB3dE5gH7jK9mN1p">Open</a>`,
+      ),
+      null,
+      `expected ${lang} negative transactional intent to suppress weak link`,
+    );
+  }
+});
+
+test('submitMagicLinkPage supports explicit confirm labels and refuses ambiguous labels across all 20 languages', () => {
+  const explicitLabels = [
+    ['pt_BR', 'Fazer login'],
+    ['pt_PT', 'Iniciar sessão'],
+    ['es', 'Iniciar sesión'],
+    ['fr', 'Se connecter'],
+    ['zh_CN', '确认登录'],
+    ['zh_TW', '確認登入'],
+    ['de', 'Anmeldung bestätigen'],
+    ['it', 'Conferma accesso'],
+    ['ja', 'ログインを確認'],
+    ['ko', '로그인 확인'],
+    ['ru', 'Войти'],
+    ['nl', 'Inloggen bevestigen'],
+    ['pl', 'Zaloguj się'],
+    ['ar', 'تسجيل الدخول'],
+    ['hi', 'लॉग इन करें'],
+    ['tr', 'Giriş yap'],
+    ['id', 'Masuk'],
+    ['vi', 'Đăng nhập'],
+    ['th', 'เข้าสู่ระบบ'],
+    ['sv', 'Logga in'],
+    ['uk', 'Увійти'],
+  ];
+
+  const ambiguousLabels = [
+    ['pt_BR', 'Continuar'],
+    ['pt_PT', 'Seguinte'],
+    ['es', 'Siguiente'],
+    ['fr', 'Continuer'],
+    ['zh_CN', '继续'],
+    ['zh_TW', '繼續'],
+    ['de', 'Weiter'],
+    ['it', 'Avanti'],
+    ['ja', '続行'],
+    ['ko', '계속'],
+    ['ru', 'Продолжить'],
+    ['nl', 'Doorgaan'],
+    ['pl', 'Kontynuuj'],
+    ['ar', 'متابعة'],
+    ['hi', 'जारी रखें'],
+    ['tr', 'Devam et'],
+    ['id', 'Lanjutkan'],
+    ['vi', 'Tiếp tục'],
+    ['th', 'ดำเนินการต่อ'],
+    ['sv', 'Fortsätt'],
+    ['uk', 'Продовжити'],
+  ];
+
+  withDomStubs(({ StubElement, StubHTMLButtonElement, makeDoc }) => {
+    for (const [lang, label] of explicitLabels) {
+      const btn = new StubHTMLButtonElement({ textContent: label });
+      const root = new StubElement();
+      root.append(btn);
+      const res = submitMagicLinkPage(makeDoc(root));
+      assert.equal(
+        res.clicked,
+        true,
+        `expected ${lang} explicit confirm "${label}" to click`,
+      );
+      assert.equal(btn.clickedCount, 1);
+    }
+
+    for (const [lang, label] of ambiguousLabels) {
+      // Bare ambiguous button alone must NOT click.
+      const bareBtn = new StubHTMLButtonElement({ textContent: label });
+      const rootBare = new StubElement();
+      rootBare.append(bareBtn);
+      assert.equal(
+        submitMagicLinkPage(makeDoc(rootBare)).clicked,
+        false,
+        `expected ${lang} ambiguous label "${label}" alone not to click`,
+      );
+      assert.equal(bareBtn.clickedCount, 0);
+
+      // Ambiguous button alongside an explicit Sign in button must block click.
+      const signInBtn = new StubHTMLButtonElement({ textContent: 'Sign in' });
+      const ambigBtn = new StubHTMLButtonElement({ textContent: label });
+      const rootMixed = new StubElement();
+      rootMixed.append(signInBtn, ambigBtn);
+      assert.equal(
+        submitMagicLinkPage(makeDoc(rootMixed)).clicked,
+        false,
+        `expected ${lang} ambiguous label "${label}" to block mixed confirm page`,
+      );
+      assert.equal(signInBtn.clickedCount, 0);
+    }
+  });
+});
+
+test('isMagicLinkWaitText recognizes magic-link waiting screens and avoids false positives across all 20 languages', () => {
+  const waitPrompts = [
+    ['pt_BR', 'Enviamos um link de acesso para o seu e-mail.'],
+    ['pt_PT', 'Enviámos uma ligação mágica para o seu e-mail.'],
+    ['es', 'Hemos enviado un enlace de inicio de sesión a tu correo.'],
+    ['fr', 'Nous avons envoyé un lien de connexion à votre adresse e-mail.'],
+    ['zh_CN', '魔法链接已发送！'],
+    ['zh_TW', '我們已將登入連結傳送至您的電子郵件。'],
+    ['de', 'Wir haben Ihnen einen Anmeldelink per E-Mail gesendet.'],
+    ['it', 'Abbiamo inviato un link di accesso alla tua email.'],
+    ['ja', 'ログインリンクをメールで送信しました。'],
+    ['ko', '이메일로 로그인 링크를 보냈습니다.'],
+    ['ru', 'Мы отправили ссылку для входа на вашу электронную почту.'],
+    ['nl', 'We hebben een inloglink naar je e-mail gestuurd.'],
+    ['pl', 'Wysłaliśmy link do logowania na Twój adres e-mail.'],
+    ['ar', 'لقد أرسلنا رابط تسجيل الدخول إلى بريدك الإلكتروني.'],
+    ['hi', 'हमने आपके ईमेल पर एक लॉगिन लिंक भेजा है।'],
+    ['tr', 'E-posta adresinize bir giriş bağlantısı gönderdik.'],
+    ['id', 'Kami telah mengirim tautan masuk ke email Anda.'],
+    ['vi', 'Chúng tôi đã gửi liên kết đăng nhập đến email của bạn.'],
+    ['th', 'เราได้ส่งลิงก์เข้าสู่ระบบไปยังอีเมลของคุณแล้ว'],
+    ['sv', 'Vi har skickat en inloggningslänk till din e-post.'],
+    ['uk', 'Ми надіслали посилання для входу на вашу електронну пошту.'],
+  ];
+
+  for (const [lang, prompt] of waitPrompts) {
+    assert.equal(
+      isMagicLinkWaitText(prompt),
+      true,
+      `expected ${lang} wait prompt to match: ${prompt}`,
+    );
+  }
+
+  const nonWaitPrompts = [
+    ['pt_BR', 'Entrar com e-mail e senha'],
+    ['es', 'Envíame un enlace mágico'],
+    ['fr', 'Envoyer un lien magique'],
+    ['de', 'Mit E-Mail und Passwort anmelden'],
+    ['ru', 'Войти с помощью пароля'],
+    ['uk', 'Увійти за допомогою пароля'],
+    ['pl', 'Zaloguj się za pomocą hasła'],
+    ['ar', 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور'],
+    ['hi', 'ईमेल और पासवर्ड से लॉग इन करें'],
+    ['tr', 'E-posta ve şifre ile giriş yapın'],
+    ['id', 'Masuk dengan email dan kata sandi'],
+    ['vi', 'Đăng nhập bằng email và mật khẩu'],
+    ['th', 'เข้าสู่ระบบด้วยอีเมลและรหัสผ่าน'],
+    ['sv', 'Logga in med e-post och lösenord'],
+    ['ja', 'メールアドレスとパスワードでログイン'],
+    ['ko', '이메일과 비밀번호로 로그인'],
+    ['zh_CN', '使用邮箱和密码登录'],
+  ];
+
+  for (const [lang, text] of nonWaitPrompts) {
+    assert.equal(
+      isMagicLinkWaitText(text),
+      false,
+      `expected ${lang} non-wait text not to match: ${text}`,
+    );
+  }
+});

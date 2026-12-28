@@ -339,3 +339,343 @@ test('confirmsRecoverableChatTrash confirms exact Google Messages trash dialog a
     false,
   );
 });
+
+test('confirmsSingleMessageDelete supports all 20 languages and rejects plural/bulk/conversation dialogs', () => {
+  const cases = [
+    [
+      'pt_BR',
+      'Excluir esta mensagem?',
+      'Excluir',
+      'Excluir todas as mensagens?',
+      'Excluir esta conversa?',
+    ],
+    [
+      'pt_PT',
+      'Eliminar esta mensagem?',
+      'Eliminar',
+      'Eliminar 2 mensagens?',
+      'Eliminar esta conversa?',
+    ],
+    [
+      'es',
+      '¿Eliminar este mensaje?',
+      'Eliminar',
+      '¿Eliminar todos los mensajes?',
+      '¿Eliminar esta conversación?',
+    ],
+    [
+      'fr',
+      'Supprimer ce message ?',
+      'Supprimer',
+      'Supprimer tous les messages ?',
+      'Supprimer cette conversation ?',
+    ],
+    ['zh_CN', '删除这条消息？', '删除', '删除所有消息？', '删除此对话？'],
+    ['zh_TW', '刪除此訊息？', '刪除', '刪除全部訊息？', '刪除此對話？'],
+    [
+      'de',
+      'Diese Nachricht löschen?',
+      'Löschen',
+      'Alle Nachrichten löschen?',
+      'Diese Unterhaltung löschen?',
+    ],
+    [
+      'it',
+      'Eliminare questo messaggio?',
+      'Elimina',
+      'Eliminare tutti i messaggi?',
+      'Eliminare questa conversazione?',
+    ],
+    [
+      'ja',
+      'このメッセージを削除しますか？',
+      '削除',
+      'すべてのメッセージを削除しますか？',
+      'この会話を削除しますか？',
+    ],
+    [
+      'ko',
+      '이 메시지를 삭제할까요?',
+      '삭제',
+      '모든 메시지를 삭제할까요?',
+      '이 대화를 삭제할까요?',
+    ],
+    [
+      'ru',
+      'Удалить это сообщение?',
+      'Удалить',
+      'Удалить все сообщения?',
+      'Удалить эту беседу?',
+    ],
+    [
+      'nl',
+      'Dit bericht verwijderen?',
+      'Verwijderen',
+      'Alle berichten verwijderen?',
+      'Dit gesprek verwijderen?',
+    ],
+    [
+      'pl',
+      'Usunąć tę wiadomość?',
+      'Usuń',
+      'Usunąć wszystkie wiadomości?',
+      'Usunąć tę rozmowę?',
+    ],
+    [
+      'ar',
+      'هل تريد حذف هذه الرسالة؟',
+      'حذف',
+      'هل تريد حذف جميع الرسائل؟',
+      'هل تريد حذف هذه المحادثة؟',
+    ],
+    [
+      'hi',
+      'क्या आप इस संदेश को मिटाना चाहते हैं?',
+      'मिटाएं',
+      'क्या आप सभी संदेशों को मिटाना चाहते हैं?',
+      'क्या आप इस बातचीत को मिटाना चाहते हैं?',
+    ],
+    [
+      'tr',
+      'Bu mesajı silmek istiyor musunuz?',
+      'Sil',
+      'Tüm mesajları silmek istiyor musunuz?',
+      'Bu sohbeti silmek istiyor musunuz?',
+    ],
+    [
+      'id',
+      'Hapus pesan ini?',
+      'Hapus',
+      'Hapus semua pesan?',
+      'Hapus percakapan ini?',
+    ],
+    [
+      'vi',
+      'Xóa tin nhắn này?',
+      'Xóa',
+      'Xóa tất cả tin nhắn?',
+      'Xóa cuộc trò chuyện này?',
+    ],
+    [
+      'th',
+      'ต้องการลบข้อความนี้หรือไม่',
+      'ลบ',
+      'ต้องการลบข้อความทั้งหมดหรือไม่',
+      'ต้องการลบการสนทนานี้หรือไม่',
+    ],
+    [
+      'sv',
+      'Vill du radera det här meddelandet?',
+      'Radera',
+      'Vill du radera alla meddelanden?',
+      'Vill du radera den här konversationen?',
+    ],
+    [
+      'uk',
+      'Видалити це повідомлення?',
+      'Видалити',
+      'Видалити всі повідомлення?',
+      'Видалити цю розмову?',
+    ],
+  ];
+
+  for (const [lang, okDialog, button, bulkDialog, chatDialog] of cases) {
+    assert.equal(
+      confirmsSingleMessageDelete(okDialog, button),
+      true,
+      `expected ${lang} single-message dialog to confirm`,
+    );
+    assert.equal(
+      confirmsSingleMessageDelete(bulkDialog, button),
+      false,
+      `expected ${lang} bulk dialog to be rejected`,
+    );
+    assert.equal(
+      confirmsSingleMessageDelete(chatDialog, button),
+      false,
+      `expected ${lang} chat dialog to be rejected`,
+    );
+  }
+});
+
+test('confirmsRecoverableChatTrash supports all 20 languages, sender verification, and permanent/bulk rejection', () => {
+  const cases = [
+    [
+      'pt_BR',
+      'Mover a conversa com 70924 para a lixeira? A conversa será excluída após 30 dias.',
+      'Mover para a lixeira',
+      'Mover a conversa com 70924 para a lixeira? Esta ação não pode ser desfeita.',
+      'Bloquear e denunciar spam e mover a conversa com 70924 para a lixeira?',
+    ],
+    [
+      'pt_PT',
+      'Mover a conversa com 70924 para a reciclagem? A conversa será eliminada após 30 dias.',
+      'Mover para a reciclagem',
+      'Mover a conversa com 70924 para a reciclagem permanentemente?',
+      'Mover várias conversas para a reciclagem?',
+    ],
+    [
+      'pt_PT_lixo',
+      'Mover a conversa com 70924 para o lixo?',
+      'Mover para o lixo',
+      'Mover 2 conversas para o lixo?',
+      'Mover conversas selecionadas para o lixo?',
+    ],
+    [
+      'es',
+      '¿Mover el chat con 70924 a la papelera? Se eliminará en 30 días.',
+      'Mover a la papelera',
+      '¿Mover el chat con 70924 a la papelera? Esto no se puede deshacer.',
+      'Bloquear y denunciar chat con 70924 y mover a la papelera?',
+    ],
+    [
+      'fr',
+      'Mettre la conversation avec 70924 à la corbeille ? Elle sera supprimée après 30 jours.',
+      'Mettre à la corbeille',
+      'Mettre définitivement la conversation avec 70924 à la corbeille ?',
+      'Bloquer et signaler la conversation avec 70924 et mettre à la corbeille ?',
+    ],
+    [
+      'zh_CN',
+      '将与 70924 的对话移至回收站？30天后将删除。',
+      '移至回收站',
+      '将与 70924 的对话移至回收站？此操作无法撤销。',
+      '将 2 个对话移至回收站？',
+    ],
+    [
+      'zh_TW',
+      '將與 70924 的對話移至垃圾桶？30天後將刪除。',
+      '移至垃圾桶',
+      '將與 70924 的對話移至垃圾桶？此操作無法復原。',
+      '將 2 個對話移至垃圾桶？',
+    ],
+    [
+      'de',
+      'Chat mit 70924 in den Papierkorb verschieben? Wird nach 30 Tagen gelöscht.',
+      'In den Papierkorb verschieben',
+      'Chat mit 70924 in den Papierkorb verschieben? Dies kann nicht rückgängig gemacht werden.',
+      'Blockieren und melden für Chat mit 70924 und in den Papierkorb?',
+    ],
+    [
+      'it',
+      'Spostare la chat con 70924 nel cestino? Verrà eliminata dopo 30 giorni.',
+      'Sposta nel cestino',
+      'Spostare la chat con 70924 nel cestino? Questa azione non può essere annullata.',
+      'Blocca e segnala la chat con 70924 e sposta nel cestino?',
+    ],
+    [
+      'ja',
+      '70924とのチャットをゴミ箱に移動しますか？30日後に削除されます。',
+      'ゴミ箱に移動',
+      '70924とのチャットをゴミ箱に移動しますか？この操作は元に戻せません。',
+      '2件のチャットをゴミ箱に移動しますか？',
+    ],
+    [
+      'ko',
+      '70924님과의 대화를 휴지통으로 이동할까요? 30일 후 삭제됩니다.',
+      '휴지통으로 이동',
+      '70924님과의 대화를 휴지통으로 이동할까요? 이 작업은 취소할 수 없습니다.',
+      '대화 2개를 휴지통으로 이동할까요?',
+    ],
+    [
+      'ru',
+      'Переместить чат с 70924 в корзину? Чат будет удалён через 30 дней.',
+      'Переместить в корзину',
+      'Переместить чат с 70924 в корзину? Это действие нельзя отменить.',
+      'Заблокировать и пожаловаться на чат с 70924 и переместить в корзину?',
+    ],
+    [
+      'nl',
+      'Gesprek met 70924 naar de prullenbak verplaatsen? Wordt na 30 dagen verwijderd.',
+      'Naar prullenbak verplaatsen',
+      'Gesprek met 70924 naar de prullenbak verplaatsen? Dit kan niet ongedaan worden gemaakt.',
+      'Blokkeren en melden voor gesprek met 70924 naar de prullenbak?',
+    ],
+    [
+      'pl',
+      'Przenieść czat z 70924 do kosza? Zostanie usunięty po 30 dniach.',
+      'Przenieś do kosza',
+      'Przenieść czat z 70924 do kosza? Tej operacji nie można cofnąć.',
+      'Zablokuj i zgłoś czat z 70924 i przenieś do kosza?',
+    ],
+    [
+      'ar',
+      'نقل الدردشة مع 70924 إلى سلة المهملات؟ سيتم حذفها بعد 30 يوماً.',
+      'نقل إلى المهملات',
+      'نقل الدردشة مع 70924 إلى المهملات؟ لا يمكن التراجع عن هذا الإجراء.',
+      'حظر والإبلاغ عن الدردشة مع 70924 ونقلها إلى المهملات؟',
+    ],
+    [
+      'hi',
+      '70924 के साथ चैट को ट्रैश में ले जाएं? 30 दिनों के बाद हटा दिया जाएगा।',
+      'ट्रैश में ले जाएं',
+      '70924 के साथ चैट को ट्रैश में ले जाएं? यह स्थायी रूप से हटा दिया जाएगा।',
+      '70924 के साथ चैट को ब्लॉक और रिपोर्ट करें और ट्रैश में ले जाएं?',
+    ],
+    [
+      'tr',
+      '70924 ile sohbeti çöp kutusuna taşı? 30 gün sonra silinecek.',
+      'Çöp kutusuna taşı',
+      '70924 ile sohbeti çöp kutusuna taşı? Bu işlem geri alınamaz.',
+      '70924 ile sohbeti engelle ve bildir, çöp kutusuna taşı?',
+    ],
+    [
+      'id',
+      'Pindahkan chat dengan 70924 ke sampah? Akan dihapus setelah 30 hari.',
+      'Pindahkan ke sampah',
+      'Pindahkan chat dengan 70924 ke sampah? Tindakan ini tidak dapat diurungkan.',
+      'Pindahkan 2 chat ke sampah?',
+    ],
+    [
+      'vi',
+      'Chuyển cuộc trò chuyện với 70924 vào thùng rác? Sẽ bị xóa sau 30 ngày.',
+      'Chuyển vào thùng rác',
+      'Chuyển cuộc trò chuyện với 70924 vào thùng rác? Không thể hoàn tác.',
+      'Chuyển 2 cuộc trò chuyện vào thùng rác?',
+    ],
+    [
+      'th',
+      'ย้ายแชทกับ 70924 ไปที่ถังขยะหรือไม่? จะถูกลบหลังจาก 30 วัน',
+      'ย้ายไปที่ถังขยะ',
+      'ย้ายแชทกับ 70924 ไปที่ถังขยะอย่างถาวรหรือไม่?',
+      'ย้าย 2 แชทไปที่ถังขยะหรือไม่?',
+    ],
+    [
+      'sv',
+      'Flytta chatten med 70924 till papperskorgen? Tas bort efter 30 dagar.',
+      'Flytta till papperskorgen',
+      'Flytta chatten med 70924 till papperskorgen? Detta kan inte ångras.',
+      'Blockera och rapportera chatten med 70924 till papperskorgen?',
+    ],
+    [
+      'uk',
+      'Перемістити чат із 70924 у кошик? Чат буде видалено через 30 днів.',
+      'Перемістити в кошик',
+      'Перемістити чат із 70924 у кошик? Цю дію не можна скасувати.',
+      'Заблокувати і поскаржитися на чат із 70924 та перемістити в кошик?',
+    ],
+  ];
+
+  for (const [lang, okDialog, button, permDialog, bulkOrBlockDialog] of cases) {
+    assert.equal(
+      confirmsRecoverableChatTrash(okDialog, button, '70924'),
+      true,
+      `expected ${lang} trash dialog with matching sender to confirm`,
+    );
+    assert.equal(
+      confirmsRecoverableChatTrash(okDialog, button, '99999'),
+      false,
+      `expected ${lang} trash dialog with mismatched sender to be rejected`,
+    );
+    assert.equal(
+      confirmsRecoverableChatTrash(permDialog, button, '70924'),
+      false,
+      `expected ${lang} permanent trash dialog to be rejected`,
+    );
+    assert.equal(
+      confirmsRecoverableChatTrash(bulkOrBlockDialog, button, '70924'),
+      false,
+      `expected ${lang} bulk/block trash dialog to be rejected`,
+    );
+  }
+});

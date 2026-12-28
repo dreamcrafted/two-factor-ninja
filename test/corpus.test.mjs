@@ -73,6 +73,146 @@ test('corpus: true-positive OTP SMS and emails', () => {
       html: '<p>Your verification code:</p><div><span>5</span><span>2</span><span>8</span><span>1</span><span>9</span><span>4</span></div>',
       expected: '528194',
     },
+    {
+      name: 'Rasco/VTEX login email (pt_BR)',
+      html: '<p>Código de Acesso</p><p>Seu Código é:</p><div>388275</div><p>Olá, Caio! Para continuar com segurança, volte à página de login e insira o código acima para confirmar sua identidade.</p>',
+      expected: '388275',
+    },
+    {
+      name: 'Rasco/VTEX login email (pt_PT)',
+      html: '<p>Código de Acesso</p><p>O seu código é:</p><div>491826</div><p>Olá, João! Para continuar em segurança, volte à página de início de sessão e introduza o código acima para confirmar a sua identidade.</p>',
+      expected: '491826',
+    },
+    {
+      name: 'Rasco/VTEX login email (es)',
+      html: '<p>Código de Acceso</p><p>Tu código es:</p><div>572914</div><p>¡Hola, Carlos! Para continuar de forma segura, vuelve a la página de inicio de sesión e ingresa el código anterior para confirmar tu identidad.</p>',
+      expected: '572914',
+    },
+    {
+      name: 'Rasco/VTEX login email (fr)',
+      html: "<p>Code d'accès</p><p>Votre code est :</p><div>648203</div><p>Bonjour, Camille ! Pour continuer en toute sécurité, retournez sur la page de connexion et saisissez le code ci-dessus pour confirmer votre identité.</p>",
+      expected: '648203',
+    },
+    {
+      name: 'Rasco/VTEX login email (zh_CN)',
+      html: '<p>访问验证码</p><p>您的验证码是：</p><div>719384</div><p>您好，小明！为确保安全，请返回登录页面并输入上方验证码以确认您的身份。</p>',
+      expected: '719384',
+    },
+    {
+      name: 'Rasco/VTEX login email (zh_TW)',
+      html: '<p>存取驗證碼</p><p>您的驗證碼是：</p><div>826419</div><p>您好，小華！為確保安全，請返回登入頁面並輸入上方驗證碼以確認您的身分。</p>',
+      expected: '826419',
+    },
+    {
+      name: 'Rasco/VTEX login email (de)',
+      html: '<p>Zugangscode</p><p>Ihr Code lautet:</p><div>934712</div><p>Hallo, Lukas! Um sicher fortzufahren, kehren Sie zur Anmeldeseite zurück und geben Sie den obigen Code ein, um Ihre Identität zu bestätigen.</p>',
+      expected: '934712',
+    },
+    {
+      name: 'Rasco/VTEX login email (it)',
+      html: '<p>Codice di accesso</p><p>Il tuo codice è:</p><div>285931</div><p>Ciao, Marco! Per continuare in sicurezza, torna alla pagina di accesso e inserisci il codice sopra per confermare la tua identità.</p>',
+      expected: '285931',
+    },
+    {
+      name: 'Rasco/VTEX login email (ja)',
+      html: '<p>アクセスコード</p><p>あなたのコード：</p><div>394827</div><p>こんにちは、太郎さん！安全に続行するため、ログインページに戻り、上記のコードを入力して本人確認を完了してください。</p>',
+      expected: '394827',
+    },
+    {
+      name: 'Rasco/VTEX login email (ko)',
+      html: '<p>액세스 코드</p><p>인증 코드:</p><div>461928</div><p>안녕하세요, 민수님! 안전하게 계속하려면 로그인 페이지로 돌아가 위 코드를 입력하여 본인 확인을 완료하세요.</p>',
+      expected: '461928',
+    },
+    {
+      name: 'Rasco/VTEX login email (ru)',
+      html: '<p>Код доступа</p><p>Ваш код:</p><div>518294</div><p>Здравствуйте, Иван! Чтобы безопасно продолжить, вернитесь на страницу входа и введите указанный выше код для подтверждения личности.</p>',
+      expected: '518294',
+    },
+    {
+      name: 'Rasco/VTEX login email (nl)',
+      html: '<p>Toegangscode</p><p>Uw code is:</p><div>627381</div><p>Hallo, Sophie! Ga om veilig door te gaan terug naar de inlogpagina en voer de bovenstaande code in om uw identiteit te bevestigen.</p>',
+      expected: '627381',
+    },
+    {
+      name: 'Rasco/VTEX login email (pl)',
+      html: '<p>Kod dostępu</p><p>Twój kod to:</p><div>739152</div><p>Cześć, Anna! Aby bezpiecznie kontynuować, wróć na stronę logowania i wpisz powyższy kod, aby potwierdzić swoją tożsamość.</p>',
+      expected: '739152',
+    },
+    {
+      name: 'Rasco/VTEX login email (ar)',
+      html: '<p>رمز الدخول</p><p>رمزك هو:</p><div>841926</div><p>مرحباً، أحمد! للمتابعة بأمان، عُد إلى صفحة تسجيل الدخول وأدخل الرمز أعلاه لتأكيد هويتك.</p>',
+      expected: '841926',
+    },
+    {
+      name: 'Rasco/VTEX login email (hi)',
+      html: '<p>एक्सेस कोड</p><p>आपका कोड है:</p><div>952714</div><p>नमस्ते, आरव! सुरक्षित रूप से जारी रखने के लिए, लॉगिन पृष्ठ पर वापस जाएं और अपनी पहचान की पुष्टि करने के लिए ऊपर दिया गया कोड दर्ज करें।</p>',
+      expected: '952714',
+    },
+    {
+      name: 'Rasco/VTEX login email (tr)',
+      html: '<p>Giriş Kodu</p><p>Kodunuz:</p><div>164829</div><p>Merhaba, Emre! Güvenle devam etmek için giriş sayfasına dönün ve kimliğinizi doğrulamak için yukarıdaki kodu girin.</p>',
+      expected: '164829',
+    },
+    {
+      name: 'Rasco/VTEX login email (id)',
+      html: '<p>Kode Akses</p><p>Kode Anda adalah:</p><div>275918</div><p>Halo, Budi! Untuk melanjutkan dengan aman, kembali ke halaman masuk dan masukkan kode di atas untuk mengonfirmasi identitas Anda.</p>',
+      expected: '275918',
+    },
+    {
+      name: 'Rasco/VTEX login email (vi)',
+      html: '<p>Mã truy cập</p><p>Mã của bạn là:</p><div>386142</div><p>Xin chào, Minh! Để tiếp tục an toàn, hãy quay lại trang đăng nhập và nhập mã ở trên để xác nhận danh tính của bạn.</p>',
+      expected: '386142',
+    },
+    {
+      name: 'Rasco/VTEX login email (th)',
+      html: '<p>รหัสการเข้าถึง</p><p>รหัสของคุณคือ:</p><div>497253</div><p>สวัสดี สมชาย! เพื่อดำเนินการต่ออย่างปลอดภัย โปรดกลับไปที่หน้าเข้าสู่ระบบและกรอกรหัสด้านบนเพื่อยืนยันตัวตนของคุณ</p>',
+      expected: '497253',
+    },
+    {
+      name: 'Rasco/VTEX login email (sv)',
+      html: '<p>Åtkomstkod</p><p>Din kod är:</p><div>508364</div><p>Hej, Erik! För att fortsätta säkert, återgå till inloggningssidan och ange koden ovan för att bekräfta din identitet.</p>',
+      expected: '508364',
+    },
+    {
+      name: 'Rasco/VTEX login email (uk)',
+      html: '<p>Код доступу</p><p>Ваш код:</p><div>619475</div><p>Вітаємо, Олено! Щоб безпечно продовжити, поверніться на сторінку входу та введіть код вище для підтвердження вашої особи.</p>',
+      expected: '619475',
+    },
+    {
+      name: 'French verification SMS',
+      text: "Banque Exemple : Votre code d'accès est 492817. Ne le partagez avec personne.",
+      expected: '492817',
+    },
+    {
+      name: 'Arabic verification SMS',
+      text: 'رمز التحقق الخاص بك للدخول هو 618294. صالح لمدة 5 دقائق.',
+      expected: '618294',
+    },
+    {
+      name: 'Hindi verification SMS',
+      text: 'आपका सत्यापन कोड 749201 है। यह 10 मिनट के लिए वैध है।',
+      expected: '749201',
+    },
+    {
+      name: 'Thai OTP SMS',
+      text: 'รหัสยืนยัน (OTP) ของคุณคือ 583921 ใช้ได้ภายใน 5 นาที',
+      expected: '583921',
+    },
+    {
+      name: 'Ukrainian verification SMS',
+      text: 'Ваш код підтвердження для входу: 927416.',
+      expected: '927416',
+    },
+    {
+      name: 'Vietnamese verification SMS',
+      text: 'Mã xác minh của bạn là 384920. Không chia sẻ mã này.',
+      expected: '384920',
+    },
+    {
+      name: 'Turkish verification SMS',
+      text: 'Giriş doğrulama kodunuz: 615294. 3 dakika geçerlidir.',
+      expected: '615294',
+    },
   ];
 
   for (const item of cases) {
@@ -367,6 +507,34 @@ test('corpus: false-positive SMS return no OTP and no magic link', () => {
     {
       name: 'Clinic discharge documents ready SMS with /auth/signin link',
       text: 'Hi, there are discharge documents ready from a recent visit to Acme Clinic. Tap the link for access: https://portal.acme.example/care/auth/signin?token=ClinicTok987654321 To opt out reply STOP.',
+    },
+    {
+      name: 'Portuguese promo SMS with cupom and percentage discount',
+      text: 'Loja Exemplo: Ganhe 20% de desconto na sua próxima compra com o código promocional 482913!',
+    },
+    {
+      name: 'Portuguese order tracking SMS',
+      text: 'Seu pedido foi postado. Código de rastreamento: 849201.',
+    },
+    {
+      name: 'French postal code SMS',
+      text: 'Livraison prévue à votre adresse, code postal 75001.',
+    },
+    {
+      name: 'German promo voucher SMS',
+      text: 'Sichern Sie sich 15% Rabatt mit dem Gutscheincode 482913.',
+    },
+    {
+      name: 'Russian promo code SMS',
+      text: 'Скидка 20% на первый заказ! Ваш промокод: 482913.',
+    },
+    {
+      name: 'Hindi postal PIN code SMS',
+      text: 'आपका डिलीवरी पिन कोड 110001 अपडेट किया गया है।',
+    },
+    {
+      name: 'Thai discount code SMS',
+      text: 'รับส่วนลด 20% ใช้รหัสส่วนลด 482913 เมื่อสั่งซื้อวันนี้',
     },
   ];
 

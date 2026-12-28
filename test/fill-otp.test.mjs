@@ -1488,3 +1488,683 @@ test('fillOtp ignores authenticator-app / TOTP prompts without blocking SMS/emai
     globalThis.ShadowRoot = prevShadowRoot;
   }
 });
+
+test('fillOtp regression: Rasco/VTEX multi-button login form across all 21 non-English locale variants (SPA and native form layouts)', () => {
+  const fixtures = [
+    {
+      locale: 'pt_BR',
+      code: '388275',
+      heading: 'Digite o código enviado para seu email',
+      placeholder: 'Adicione seu código de acesso',
+      back: 'VOLTAR',
+      confirm: 'CONFIRMAR',
+      receiveByEmail: 'RECEBER CÓDIGO DE ACESSO POR EMAIL',
+      signInPassword: 'ENTRAR COM EMAIL E SENHA',
+    },
+    {
+      locale: 'pt_PT',
+      code: '491826',
+      heading: 'Introduza o código enviado para o seu e-mail',
+      placeholder: 'Introduza o seu código de acesso',
+      back: 'VOLTAR',
+      confirm: 'CONFIRMAR',
+      receiveByEmail: 'RECEBER CÓDIGO DE ACESSO POR E-MAIL',
+      signInPassword: 'ENTRAR COM E-MAIL E PALAVRA-PASSE',
+    },
+    {
+      locale: 'es',
+      code: '572914',
+      heading: 'Ingresa el código enviado a tu correo electrónico',
+      placeholder: 'Agrega tu código de acceso',
+      back: 'VOLVER',
+      confirm: 'CONFIRMAR',
+      receiveByEmail: 'RECIBIR CÓDIGO DE ACCESO POR CORREO',
+      signInPassword: 'INICIAR SESIÓN CON CORREO Y CONTRASEÑA',
+    },
+    {
+      locale: 'fr',
+      code: '648203',
+      heading: 'Saisissez le code envoyé à votre adresse e-mail',
+      placeholder: "Saisissez votre code d'accès",
+      back: 'RETOUR',
+      confirm: 'CONFIRMER',
+      receiveByEmail: "RECEVOIR UN CODE D'ACCÈS PAR E-MAIL",
+      signInPassword: 'SE CONNECTER AVEC E-MAIL ET MOT DE PASSE',
+    },
+    {
+      locale: 'zh_CN',
+      code: '719384',
+      heading: '请输入发送至您邮箱的验证码',
+      placeholder: '输入您的访问验证码',
+      back: '返回',
+      confirm: '确认',
+      receiveByEmail: '通过邮箱获取访问验证码',
+      signInPassword: '使用邮箱和密码登录',
+    },
+    {
+      locale: 'zh_TW',
+      code: '826419',
+      heading: '請輸入傳送至您電子郵件的驗證碼',
+      placeholder: '輸入您的存取驗證碼',
+      back: '返回',
+      confirm: '確認',
+      receiveByEmail: '透過電子郵件取得存取驗證碼',
+      signInPassword: '使用電子郵件和密碼登入',
+    },
+    {
+      locale: 'de',
+      code: '934712',
+      heading: 'Geben Sie den an Ihre E-Mail gesendeten Code ein',
+      placeholder: 'Zugangscode eingeben',
+      back: 'ZURÜCK',
+      confirm: 'BESTÄTIGEN',
+      receiveByEmail: 'ZUGANGSCODE PER E-MAIL ERHALTEN',
+      signInPassword: 'MIT E-MAIL UND PASSWORT ANMELDEN',
+    },
+    {
+      locale: 'it',
+      code: '285931',
+      heading: 'Inserisci il codice inviato alla tua email',
+      placeholder: 'Inserisci il tuo codice di accesso',
+      back: 'INDIETRO',
+      confirm: 'CONFERMA',
+      receiveByEmail: 'RICEVI CODICE DI ACCESSO VIA EMAIL',
+      signInPassword: 'ACCEDI CON EMAIL E PASSWORD',
+    },
+    {
+      locale: 'ja',
+      code: '394827',
+      heading: 'メールに送信されたコードを入力してください',
+      placeholder: 'アクセスコードを入力',
+      back: '戻る',
+      confirm: '確認',
+      receiveByEmail: 'メールでアクセスコードを受け取る',
+      signInPassword: 'メールとパスワードでログイン',
+    },
+    {
+      locale: 'ko',
+      code: '461928',
+      heading: '이메일로 전송된 코드를 입력하세요',
+      placeholder: '액세스 코드 입력',
+      back: '뒤로',
+      confirm: '확인',
+      receiveByEmail: '이메일로 액세스 코드 받기',
+      signInPassword: '이메일과 비밀번호로 로그인',
+    },
+    {
+      locale: 'ru',
+      code: '518294',
+      heading: 'Введите код, отправленный на вашу электронную почту',
+      placeholder: 'Введите ваш код доступа',
+      back: 'НАЗАД',
+      confirm: 'ПОДТВЕРДИТЬ',
+      receiveByEmail: 'ПОЛУЧИТЬ КОД ДОСТУПА ПО ПОЧТЕ',
+      signInPassword: 'ВОЙТИ С ПОЧТОЙ И ПАРОЛЕМ',
+    },
+    {
+      locale: 'nl',
+      code: '627381',
+      heading: 'Voer de code in die naar uw e-mail is verzonden',
+      placeholder: 'Voer uw toegangscode in',
+      back: 'TERUG',
+      confirm: 'BEVESTIGEN',
+      receiveByEmail: 'TOEGANGSCODE PER E-MAIL ONTVANGEN',
+      signInPassword: 'INLOGGEN MET E-MAIL EN WACHTWOORD',
+    },
+    {
+      locale: 'pl',
+      code: '739152',
+      heading: 'Wpisz kod wysłany na Twój adres e-mail',
+      placeholder: 'Wpisz swój kod dostępu',
+      back: 'WSTECZ',
+      confirm: 'POTWIERDŹ',
+      receiveByEmail: 'OTRZYMAJ KOD DOSTĘPU E-MAILEM',
+      signInPassword: 'ZALOGUJ SIĘ E-MAILEM I HASŁEM',
+    },
+    {
+      locale: 'ar',
+      code: '841926',
+      heading: 'أدخل الرمز المرسل إلى بريدك الإلكتروني',
+      placeholder: 'أضف رمز الدخول الخاص بك',
+      back: 'رجوع',
+      confirm: 'تأكيد',
+      receiveByEmail: 'استلام رمز الدخول عبر البريد الإلكتروني',
+      signInPassword: 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور',
+    },
+    {
+      locale: 'hi',
+      code: '952714',
+      heading: 'अपने ईमेल पर भेजा गया कोड दर्ज करें',
+      placeholder: 'अपना एक्सेस कोड दर्ज करें',
+      back: 'वापस',
+      confirm: 'पुष्टि करें',
+      receiveByEmail: 'ईमेल द्वारा एक्सेस कोड प्राप्त करें',
+      signInPassword: 'ईमेल और पासवर्ड से लॉग इन करें',
+    },
+    {
+      locale: 'tr',
+      code: '164829',
+      heading: 'E-postanıza gönderilen kodu girin',
+      placeholder: 'Erişim kodunuzu girin',
+      back: 'GERİ',
+      confirm: 'ONAYLA',
+      receiveByEmail: 'E-POSTA İLE ERİŞİM KODU AL',
+      signInPassword: 'E-POSTA VE ŞİFRE İLE GİRİŞ YAP',
+    },
+    {
+      locale: 'id',
+      code: '275918',
+      heading: 'Masukkan kode yang dikirim ke email Anda',
+      placeholder: 'Tambahkan kode akses Anda',
+      back: 'KEMBALI',
+      confirm: 'KONFIRMASI',
+      receiveByEmail: 'TERIMA KODE AKSES MELALUI EMAIL',
+      signInPassword: 'MASUK DENGAN EMAIL DAN KATA SANDI',
+    },
+    {
+      locale: 'vi',
+      code: '386142',
+      heading: 'Nhập mã đã gửi tới email của bạn',
+      placeholder: 'Nhập mã truy cập của bạn',
+      back: 'QUAY LẠI',
+      confirm: 'XÁC NHẬN',
+      receiveByEmail: 'NHẬN MÃ TRUY CẬP QUA EMAIL',
+      signInPassword: 'ĐĂNG NHẬP BẰNG EMAIL VÀ MẬT KHẨU',
+    },
+    {
+      locale: 'th',
+      code: '497253',
+      heading: 'กรอกรหัสที่ส่งไปยังอีเมลของคุณ',
+      placeholder: 'กรอกรหัสการเข้าถึงของคุณ',
+      back: 'ย้อนกลับ',
+      confirm: 'ยืนยัน',
+      receiveByEmail: 'รับรหัสการเข้าถึงทางอีเมล',
+      signInPassword: 'เข้าสู่ระบบด้วยอีเมลและรหัสผ่าน',
+    },
+    {
+      locale: 'sv',
+      code: '508364',
+      heading: 'Ange koden som skickades till din e-post',
+      placeholder: 'Ange din åtkomstkod',
+      back: 'TILLBAKA',
+      confirm: 'BEKRÄFTA',
+      receiveByEmail: 'FÅ ÅTKOMSTKOD VIA E-POST',
+      signInPassword: 'LOGGA IN MED E-POST OCH LÖSENORD',
+    },
+    {
+      locale: 'uk',
+      code: '619475',
+      heading: 'Введіть код, надісланий на вашу електронну пошту',
+      placeholder: 'Введіть ваш код доступу',
+      back: 'НАЗАД',
+      confirm: 'ПІДТВЕРДИТИ',
+      receiveByEmail: 'ОТРИМАТИ КОД ДОСТУПУ НА ПОШТУ',
+      signInPassword: 'УВІЙТИ З ПОШТОЮ ТА ПАРОЛЕМ',
+    },
+  ];
+
+  assert.equal(fixtures.length, 21);
+
+  withDomStubs(
+    ({
+      StubElement,
+      StubHTMLButtonElement,
+      StubHTMLInputElement,
+      makeDoc,
+      makeForm,
+    }) => {
+      for (const f of fixtures) {
+        // Layout A: SPA card where all 4 buttons are type="button" in the same container
+        const spaRoot = new StubElement();
+        const spaCard = new StubElement();
+        const spaHeading = new StubElement({
+          tagName: 'H2',
+          textContent: f.heading,
+        });
+        const spaInput = new StubHTMLInputElement({
+          type: 'text',
+          placeholder: f.placeholder,
+        });
+        const btnBack = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: f.back,
+        });
+        const btnConfirm = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: f.confirm,
+        });
+        const btnReceive = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: f.receiveByEmail,
+        });
+        const btnPassword = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: f.signInPassword,
+        });
+        spaCard.append(
+          spaHeading,
+          spaInput,
+          btnBack,
+          btnConfirm,
+          btnReceive,
+          btnPassword,
+        );
+        spaRoot.append(spaCard);
+        const spaDoc = makeDoc(spaRoot);
+
+        assert.equal(hasOtpField(spaDoc), true, `${f.locale} SPA: hasOtpField`);
+        const spaOutcome = fillOtp(spaDoc, f.code);
+        assert.equal(spaOutcome.filled, true, `${f.locale} SPA: filled`);
+        assert.equal(spaOutcome.submitted, true, `${f.locale} SPA: submitted`);
+        assert.equal(spaInput.value, f.code, `${f.locale} SPA: value`);
+        assert.equal(
+          btnConfirm.clickedCount,
+          1,
+          `${f.locale} SPA: confirm clicked`,
+        );
+        assert.equal(
+          btnBack.clickedCount,
+          0,
+          `${f.locale} SPA: back not clicked`,
+        );
+        assert.equal(
+          btnReceive.clickedCount,
+          0,
+          `${f.locale} SPA: receiveByEmail not clicked`,
+        );
+        assert.equal(
+          btnPassword.clickedCount,
+          0,
+          `${f.locale} SPA: signInPassword not clicked`,
+        );
+
+        // Layout B: Native <form> with confirm as type="submit" and secondary buttons as type="button"
+        const formRoot = new StubElement();
+        const formWrap = new StubElement({ tagName: 'FORM' });
+        let submittedLabel = '';
+        const nativeForm = makeForm((submitter) => {
+          submittedLabel = submitter.textContent;
+        });
+        const formHeading = new StubElement({
+          tagName: 'H2',
+          textContent: f.heading,
+        });
+        const formInput = new StubHTMLInputElement({
+          type: 'text',
+          placeholder: f.placeholder,
+          form: nativeForm,
+        });
+        const fBack = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: f.back,
+          form: nativeForm,
+        });
+        const fConfirm = new StubHTMLButtonElement({
+          type: 'submit',
+          textContent: f.confirm,
+          form: nativeForm,
+        });
+        const fReceive = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: f.receiveByEmail,
+          form: nativeForm,
+        });
+        const fPassword = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: f.signInPassword,
+          form: nativeForm,
+        });
+        nativeForm.elements = [formInput, fBack, fConfirm, fReceive, fPassword];
+        formWrap.append(
+          formHeading,
+          formInput,
+          fBack,
+          fConfirm,
+          fReceive,
+          fPassword,
+        );
+        formRoot.append(formWrap);
+        const formDoc = makeDoc(formRoot);
+
+        assert.equal(
+          hasOtpField(formDoc),
+          true,
+          `${f.locale} form: hasOtpField`,
+        );
+        const formOutcome = fillOtp(formDoc, f.code);
+        assert.equal(formOutcome.filled, true, `${f.locale} form: filled`);
+        assert.equal(
+          formOutcome.submitted,
+          true,
+          `${f.locale} form: submitted`,
+        );
+        assert.equal(formInput.value, f.code, `${f.locale} form: value`);
+        assert.equal(
+          submittedLabel,
+          f.confirm,
+          `${f.locale} form: submitted via confirm`,
+        );
+        assert.equal(
+          fBack.clickedCount,
+          0,
+          `${f.locale} form: back not clicked`,
+        );
+        assert.equal(
+          fReceive.clickedCount,
+          0,
+          `${f.locale} form: receiveByEmail not clicked`,
+        );
+        assert.equal(
+          fPassword.clickedCount,
+          0,
+          `${f.locale} form: signInPassword not clicked`,
+        );
+      }
+    },
+  );
+});
+
+test('fillOtp detects OTP fields and auto-submits CTA across all 20 target languages', () => {
+  const cases = [
+    ['pt-BR', 'Digite o código de verificação', 'Confirmar', 'Voltar'],
+    ['pt-PT', 'Introduza o código de acesso', 'Avançar', 'Reenviar código'],
+    ['es', 'Ingresa tu código de verificación', 'Confirmar', 'Volver'],
+    ['fr', 'Saisissez votre code de vérification', 'Valider', 'Renvoyer'],
+    ['zh-CN', '请输入验证码', '确认', '重新发送'],
+    ['zh-TW', '請輸入驗證碼', '確認', '重新發送'],
+    ['de', 'Bestätigungscode eingeben', 'Bestätigen', 'Erneut senden'],
+    ['it', 'Inserisci il codice di verifica', 'Conferma', 'Indietro'],
+    ['ja', '確認コードを入力してください', '認証', '再送信'],
+    ['ko', '인증번호를 입력하세요', '확인', '다시 보내기'],
+    ['ru', 'Введите код подтверждения', 'Подтвердить', 'Отправить повторно'],
+    ['nl', 'Voer uw verificatiecode in', 'Bevestigen', 'Opnieuw verzenden'],
+    ['pl', 'Wpisz kod weryfikacyjny', 'Potwierdź', 'Wstecz'],
+    ['ar', 'أدخل رمز التحقق', 'تأكيد', 'إعادة إرسال'],
+    ['hi', 'सत्यापन कोड दर्ज करें', 'पुष्टि करें', 'पुनः भेजें'],
+    ['tr', 'Doğrulama kodunu girin', 'Onayla', 'Tekrar gönder'],
+    ['id', 'Masukkan kode verifikasi', 'Verifikasi', 'Kirim ulang'],
+    ['vi', 'Nhập mã xác minh', 'Xác nhận', 'Gửi lại'],
+    ['th', 'กรอกรหัสยืนยัน', 'ยืนยัน', 'ส่งอีกครั้ง'],
+    ['sv', 'Ange din verifieringskod', 'Bekräfta', 'Skicka igen'],
+    ['uk', 'Введіть код підтвердження', 'Підтвердити', 'Назад'],
+  ];
+
+  withDomStubs(
+    ({ StubElement, StubHTMLButtonElement, StubHTMLInputElement, makeDoc }) => {
+      for (const [lang, placeholder, confirmText, rejectText] of cases) {
+        const root = new StubElement();
+        const card = new StubElement();
+        const input = new StubHTMLInputElement({
+          type: 'text',
+          placeholder,
+        });
+        const rejectBtn = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: rejectText,
+        });
+        const confirmBtn = new StubHTMLButtonElement({
+          type: 'button',
+          textContent: confirmText,
+        });
+        card.append(input, rejectBtn, confirmBtn);
+        root.append(card);
+        const doc = makeDoc(root);
+
+        assert.equal(hasOtpField(doc), true, `${lang}: hasOtpField`);
+        const outcome = fillOtp(doc, '482913');
+        assert.equal(outcome.filled, true, `${lang}: filled`);
+        assert.equal(outcome.submitted, true, `${lang}: submitted`);
+        assert.equal(input.value, '482913', `${lang}: value`);
+        assert.equal(confirmBtn.clickedCount, 1, `${lang}: confirm clicked`);
+        assert.equal(rejectBtn.clickedCount, 0, `${lang}: reject not clicked`);
+      }
+
+      // Localized split-digit boxes without maxLength=1 using DIGIT_BOX_HINT
+      for (const [lang, labelPrefix] of [
+        ['pt', 'Dígito'],
+        ['fr', 'Chiffre'],
+        ['de', 'Ziffer'],
+        ['ru', 'Цифра'],
+        ['tr', 'Rakam'],
+        ['ar', 'رقم'],
+      ]) {
+        const root = new StubElement();
+        const row = new StubElement();
+        const boxes = Array.from(
+          { length: 6 },
+          (_, i) =>
+            new StubHTMLInputElement({
+              type: 'text',
+              inputMode: 'numeric',
+              maxLength: -1,
+              'aria-label': `${labelPrefix} ${String(i + 1)}`,
+              width: 44,
+            }),
+        );
+        row.append(...boxes);
+        root.append(row);
+        const doc = makeDoc(root);
+        assert.equal(hasOtpField(doc), true, `${lang} digit boxes`);
+        assert.equal(
+          fillOtp(doc, '654321', { autoSubmit: false }).filled,
+          true,
+          `${lang} digit boxes fill`,
+        );
+        assert.equal(boxes.map((b) => b.value).join(''), '654321');
+      }
+    },
+  );
+});
+
+test('fillOtp rejects standalone localized password/card/postal/promo/contact inputs while allowing one-time passwords', () => {
+  withDomStubs(({ StubElement, StubHTMLInputElement, makeDoc }) => {
+    const standalonePasswords = [
+      'Senha',
+      'Palavra-passe',
+      'Contraseña',
+      'Clave',
+      'Mot de passe',
+      'Passwort',
+      'Kennwort',
+      'Wachtwoord',
+      'Hasło',
+      'Пароль',
+      'Lösenord',
+      'Şifre',
+      'Parola',
+      'Kata sandi',
+      'Mật khẩu',
+      'كلمة المرور',
+      'पासवर्ड',
+      '密码',
+      '密碼',
+      'パスワード',
+      '비밀번호',
+      'รหัสผ่าน',
+    ];
+    for (const label of standalonePasswords) {
+      const root = new StubElement();
+      const inp = new StubHTMLInputElement({
+        type: 'password',
+        inputMode: 'numeric',
+        maxLength: 6,
+        placeholder: label,
+      });
+      root.append(inp);
+      assert.equal(
+        hasOtpField(makeDoc(root, inp)),
+        false,
+        `must reject standalone password: ${label}`,
+      );
+    }
+
+    const oneTimePasswords = [
+      'Senha única',
+      'Palavra-passe única',
+      'Contraseña de un solo uso',
+      'Mot de passe à usage unique',
+      'Einmalpasswort',
+      'Password monouso',
+      'Eenmalig wachtwoord',
+      'Hasło jednorazowe',
+      'Одноразовый пароль',
+      'Одноразовий пароль',
+      'Engångslösenord',
+      'Tek kullanımlık şifre',
+      'Kata sandi sekali pakai',
+      'Mật khẩu một lần',
+      'كلمة مرور لمرة واحدة',
+      'वन-टाइम पासवर्ड',
+      '动态密码',
+      '動態密碼',
+      'ワンタイムパスワード',
+      '일회용 비밀번호',
+      'รหัสผ่านครั้งเดียว',
+    ];
+    for (const label of oneTimePasswords) {
+      const root = new StubElement();
+      const inp = new StubHTMLInputElement({
+        type: 'password',
+        placeholder: label,
+      });
+      root.append(inp);
+      const doc = makeDoc(root, inp);
+      assert.equal(
+        hasOtpField(doc),
+        true,
+        `must allow one-time password: ${label}`,
+      );
+      assert.equal(
+        fillOtp(doc, '482913', { autoSubmit: false }).filled,
+        true,
+        `must fill one-time password: ${label}`,
+      );
+    }
+
+    const hardRejectedFields = [
+      'CEP',
+      'CPF',
+      'Cupom de desconto',
+      'Código postal',
+      'Número do cartão',
+      'Code postal',
+      'Code promo',
+      'PLZ',
+      'Gutscheincode',
+      'Codice postale',
+      'CAP',
+      'Kod pocztowy',
+      'Промокод',
+      'Почтовый индекс',
+      'Posta kodu',
+      'Kode pos',
+      'Mã bưu chính',
+      'الرمز البريدي',
+      'पिन कोड',
+      '邮政编码',
+      '郵便番号',
+      '우편번호',
+      'รหัสไปรษณีย์',
+    ];
+    for (const placeholder of hardRejectedFields) {
+      const root = new StubElement();
+      const inp = new StubHTMLInputElement({
+        type: 'tel',
+        maxLength: 6,
+        placeholder,
+      });
+      root.append(inp);
+      assert.equal(
+        hasOtpField(makeDoc(root, inp)),
+        false,
+        `must hard-reject: ${placeholder}`,
+      );
+    }
+
+    const contactRejected = [
+      'Telefone',
+      'Correo electrónico',
+      'Téléphone',
+      'Telefonnummer',
+      'Телефон',
+      'رقم الهاتف',
+      'फ़ोन नंबर',
+      '手机号',
+      '電話番号',
+      '전화번호',
+      'เบอร์โทรศัพท์',
+    ];
+    for (const placeholder of contactRejected) {
+      const root = new StubElement();
+      const inp = new StubHTMLInputElement({
+        type: 'tel',
+        maxLength: 6,
+        placeholder,
+      });
+      root.append(inp);
+      assert.equal(
+        hasOtpField(makeDoc(root, inp)),
+        false,
+        `must reject contact field: ${placeholder}`,
+      );
+    }
+
+    // Contact word alongside OTP hint must STILL be accepted
+    const emailOtpRoot = new StubElement();
+    const emailOtpInput = new StubHTMLInputElement({
+      type: 'text',
+      labels: [{ textContent: 'Digite o código enviado para seu email' }],
+    });
+    emailOtpRoot.append(emailOtpInput);
+    assert.equal(hasOtpField(makeDoc(emailOtpRoot)), true);
+  });
+});
+
+test('fillOtp rejects localized authenticator-app prompts without blocking localized SMS/email screens', () => {
+  withDomStubs(({ StubElement, StubHTMLInputElement, makeDoc }) => {
+    const totpPrompts = [
+      'Digite o código do seu aplicativo autenticador',
+      "Entrez le code de votre application d'authentification",
+      'Geben Sie den Code aus Ihrer Authentifizierungs-App ein',
+      'Введите код из приложения аутентификации',
+      '请输入身份验证器中的验证码',
+      '認証アプリのコードを入力してください',
+      '인증 앱의 코드를 입력하세요',
+      'أدخل الرمز من تطبيق المصادقة',
+      'กรอกรหัสจากแอปยืนยันตัวตนของคุณ',
+    ];
+    for (const promptText of totpPrompts) {
+      const root = new StubElement();
+      const card = new StubElement();
+      const p = new StubElement({ tagName: 'P', textContent: promptText });
+      const inp = new StubHTMLInputElement({
+        autocomplete: 'one-time-code',
+      });
+      card.append(p, inp);
+      root.append(card);
+      assert.equal(
+        hasOtpField(makeDoc(root, inp)),
+        false,
+        `must reject TOTP prompt: ${promptText}`,
+      );
+    }
+
+    // Delivered email prompt with alternative authenticator option must STILL be fillable
+    const deliveredRoot = new StubElement();
+    const deliveredCard = new StubElement();
+    const deliveredP = new StubElement({
+      tagName: 'P',
+      textContent: 'Digite o código enviado para seu email.',
+    });
+    const deliveredInp = new StubHTMLInputElement({
+      autocomplete: 'one-time-code',
+    });
+    const altP = new StubElement({
+      tagName: 'P',
+      textContent: 'Ou use seu aplicativo autenticador em vez disso.',
+    });
+    deliveredCard.append(deliveredP, deliveredInp, altP);
+    deliveredRoot.append(deliveredCard);
+    assert.equal(hasOtpField(makeDoc(deliveredRoot, deliveredInp)), true);
+  });
+});
