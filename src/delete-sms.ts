@@ -1006,7 +1006,7 @@ const MOVE_CHAT_WITH_SENDER_RES: readonly RegExp[] = [
   // IT
   /sposta(?:re)?\s+(?:la\s+(?:chat|conversazione))\s+con\s+([^?.!؟。\n]{1,80}?)\s+nel\s+cestino/iu,
   // NL
-  /(?:gesprek|chat)\s+met\s+([^?.!؟。\n]{1,80}?)\s+naar\s+(?:de\s+)?prullenbak/iu,
+  /(?:gesprek|chat)\s+met\s+([^?.!؟。\n]{1,80}?)\s+(?:verplaats(?:en)?\s+)?naar\s+(?:de\s+)?prullenbak/iu,
   // PL
   /przenie[śs][ćc]?\s+(?:czat|rozmow[ęe])\s+z\s+([^?.!؟。\n]{1,80}?)\s+do\s+kosza/iu,
   // RU

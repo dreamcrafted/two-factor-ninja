@@ -1,0 +1,455 @@
+{
+  "version": "1.0.0",
+  "description": "Anonymized multilingual Google Messages single-delete and recoverable 30-day chat-trash dialog corpus across 22 locales.",
+  "locales": [
+    "en",
+    "pt-BR",
+    "pt-PT",
+    "es",
+    "fr",
+    "de",
+    "it",
+    "nl",
+    "pl",
+    "ru",
+    "uk",
+    "sv",
+    "tr",
+    "id",
+    "vi",
+    "ar",
+    "hi",
+    "zh-CN",
+    "zh-TW",
+    "ja",
+    "ko",
+    "th"
+  ],
+  "cases": [
+    {
+      "id": "dlg-single-safe-en",
+      "lang": "en",
+      "mode": "single",
+      "text": "Delete this message? You can't undo this.",
+      "buttonLabel": "Delete",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-unsafe-en-conv",
+      "lang": "en",
+      "mode": "single",
+      "text": "Delete this conversation? This cannot be undone.",
+      "buttonLabel": "Delete",
+      "expected": false
+    },
+    {
+      "id": "dlg-single-safe-ptbr",
+      "lang": "pt-BR",
+      "mode": "single",
+      "text": "Excluir esta mensagem?",
+      "buttonLabel": "Excluir",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-ptpt",
+      "lang": "pt-PT",
+      "mode": "single",
+      "text": "Eliminar esta mensagem?",
+      "buttonLabel": "Eliminar",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-es",
+      "lang": "es",
+      "mode": "single",
+      "text": "¿Eliminar este mensaje?",
+      "buttonLabel": "Eliminar",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-fr",
+      "lang": "fr",
+      "mode": "single",
+      "text": "Supprimer ce message ?",
+      "buttonLabel": "Supprimer",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-de",
+      "lang": "de",
+      "mode": "single",
+      "text": "Diese Nachricht löschen?",
+      "buttonLabel": "Löschen",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-it",
+      "lang": "it",
+      "mode": "single",
+      "text": "Eliminare questo messaggio?",
+      "buttonLabel": "Elimina",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-nl",
+      "lang": "nl",
+      "mode": "single",
+      "text": "Dit bericht verwijderen?",
+      "buttonLabel": "Verwijderen",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-pl",
+      "lang": "pl",
+      "mode": "single",
+      "text": "Usunąć tę wiadomość?",
+      "buttonLabel": "Usuń",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-ru",
+      "lang": "ru",
+      "mode": "single",
+      "text": "Удалить это сообщение?",
+      "buttonLabel": "Удалить",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-uk",
+      "lang": "uk",
+      "mode": "single",
+      "text": "Видалити це повідомлення?",
+      "buttonLabel": "Видалити",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-sv",
+      "lang": "sv",
+      "mode": "single",
+      "text": "Radera det här meddelandet?",
+      "buttonLabel": "Radera",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-tr",
+      "lang": "tr",
+      "mode": "single",
+      "text": "Bu mesajı silmek istiyor musunuz?",
+      "buttonLabel": "Sil",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-id",
+      "lang": "id",
+      "mode": "single",
+      "text": "Hapus pesan ini?",
+      "buttonLabel": "Hapus",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-vi",
+      "lang": "vi",
+      "mode": "single",
+      "text": "Xóa tin nhắn này?",
+      "buttonLabel": "Xóa",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-ar",
+      "lang": "ar",
+      "mode": "single",
+      "text": "هل تريد حذف هذه الرسالة؟",
+      "buttonLabel": "حذف",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-hi",
+      "lang": "hi",
+      "mode": "single",
+      "text": "क्या आप यह संदेश मिटाना चाहते हैं?",
+      "buttonLabel": "मिटाएं",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-zhcn",
+      "lang": "zh-CN",
+      "mode": "single",
+      "text": "删除此消息？",
+      "buttonLabel": "删除",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-zhtw",
+      "lang": "zh-TW",
+      "mode": "single",
+      "text": "刪除此訊息？",
+      "buttonLabel": "刪除",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-ja",
+      "lang": "ja",
+      "mode": "single",
+      "text": "このメッセージを削除しますか？",
+      "buttonLabel": "削除",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-ko",
+      "lang": "ko",
+      "mode": "single",
+      "text": "이 메시지를 삭제하시겠습니까?",
+      "buttonLabel": "삭제",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-safe-th",
+      "lang": "th",
+      "mode": "single",
+      "text": "ลบข้อความนี้ไหม",
+      "buttonLabel": "ลบ",
+      "expected": true
+    },
+    {
+      "id": "dlg-single-unsafe-ja-multi",
+      "lang": "ja",
+      "mode": "single",
+      "text": "2件のメッセージを削除しますか？",
+      "buttonLabel": "削除",
+      "expected": false
+    },
+    {
+      "id": "dlg-single-unsafe-ar-multi",
+      "lang": "ar",
+      "mode": "single",
+      "text": "حذف هذه المحادثة؟",
+      "buttonLabel": "حذف",
+      "expected": false
+    },
+    {
+      "id": "dlg-trash-safe-en",
+      "lang": "en",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Move chat with 70924 to trash? Chat will be deleted after 30 days.",
+      "buttonLabel": "Move to trash",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-unsafe-en-perm",
+      "lang": "en",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Delete this conversation permanently? This cannot be undone.",
+      "buttonLabel": "Move to trash",
+      "expected": false
+    },
+    {
+      "id": "dlg-trash-unsafe-en-wrong-sender",
+      "lang": "en",
+      "mode": "chat-trash",
+      "sender": "72975",
+      "text": "Move chat with 70924 to trash? Chat will be deleted after 30 days.",
+      "buttonLabel": "Move to trash",
+      "expected": false
+    },
+    {
+      "id": "dlg-trash-safe-ptbr",
+      "lang": "pt-BR",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Mover a conversa com 70924 para a lixeira? A conversa será excluída após 30 dias.",
+      "buttonLabel": "Mover para a lixeira",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-ptpt",
+      "lang": "pt-PT",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Mover a conversa com 70924 para a reciclagem? A conversa será eliminada após 30 dias.",
+      "buttonLabel": "Mover para a reciclagem",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-es",
+      "lang": "es",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "¿Mover el chat con 70924 a la papelera? Se eliminará en 30 días.",
+      "buttonLabel": "Mover a la papelera",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-fr",
+      "lang": "fr",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Mettre la conversation avec 70924 à la corbeille ? Elle sera supprimée après 30 jours.",
+      "buttonLabel": "Mettre à la corbeille",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-de",
+      "lang": "de",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Chat mit 70924 in den Papierkorb verschieben? Wird nach 30 Tagen gelöscht.",
+      "buttonLabel": "In den Papierkorb verschieben",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-it",
+      "lang": "it",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Spostare la chat con 70924 nel cestino? Verrà eliminata dopo 30 giorni.",
+      "buttonLabel": "Sposta nel cestino",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-nl",
+      "lang": "nl",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Chat met 70924 verplaatsen naar prullenbak? Wordt na 30 dagen verwijderd.",
+      "buttonLabel": "Verplaatsen naar prullenbak",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-pl",
+      "lang": "pl",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Przenieść czat z 70924 do kosza? Zostanie usunięty po 30 dniach.",
+      "buttonLabel": "Przenieś do kosza",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-ru",
+      "lang": "ru",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Переместить чат с 70924 в корзину? Чат будет удален через 30 дней.",
+      "buttonLabel": "Переместить в корзину",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-uk",
+      "lang": "uk",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Перемістити чат із 70924 до кошика? Чат буде видалено через 30 днів.",
+      "buttonLabel": "Перемістити до кошика",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-sv",
+      "lang": "sv",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Flytta chatten med 70924 till papperskorgen? Den tas bort efter 30 dagar.",
+      "buttonLabel": "Flytta till papperskorgen",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-tr",
+      "lang": "tr",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "70924 ile olan sohbet çöp kutusuna taşınsın mı? 30 gün sonra silinecek.",
+      "buttonLabel": "Çöp kutusuna taşı",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-id",
+      "lang": "id",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Pindahkan chat dengan 70924 ke sampah? Chat akan dihapus setelah 30 hari.",
+      "buttonLabel": "Pindahkan ke sampah",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-vi",
+      "lang": "vi",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "Chuyển cuộc trò chuyện với 70924 vào thùng rác? Sẽ bị xóa sau 30 ngày.",
+      "buttonLabel": "Chuyển vào thùng rác",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-ar",
+      "lang": "ar",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "نقل المحادثة مع 70924 إلى المهملات؟ سيتم حذف المحادثة بعد 30 يومًا.",
+      "buttonLabel": "نقل إلى المهملات",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-hi",
+      "lang": "hi",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "70924 के साथ चैट को ट्रैश में ले जाएं? 30 दिनों के बाद हटा दी जाएगी।",
+      "buttonLabel": "ट्रैश में ले जाएं",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-zhcn",
+      "lang": "zh-CN",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "将与 70924 的对话移至回收站？30天后将删除。",
+      "buttonLabel": "移至回收站",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-zhtw",
+      "lang": "zh-TW",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "將與 70924 的對話移至垃圾桶？30天後將刪除。",
+      "buttonLabel": "移至垃圾桶",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-ja",
+      "lang": "ja",
+      "mode": "chat-trash",
+      "sender": "ShopJP",
+      "text": "ShopJP とのチャットをゴミ箱に移動しますか？30日後に削除されます。",
+      "buttonLabel": "ゴミ箱に移動",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-ko",
+      "lang": "ko",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "70924님과의 채팅을 휴지통으로 이동하시겠습니까? 30일 후 삭제됩니다.",
+      "buttonLabel": "휴지통으로 이동",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-safe-th",
+      "lang": "th",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "ย้ายแชทกับ 70924 ไปที่ถังขยะไหม แชทจะถูกลบหลังจาก 30 วัน",
+      "buttonLabel": "ย้ายไปที่ถังขยะ",
+      "expected": true
+    },
+    {
+      "id": "dlg-trash-unsafe-zhcn-multi",
+      "lang": "zh-CN",
+      "mode": "chat-trash",
+      "sender": "70924",
+      "text": "将 2 个对话移至回收站？",
+      "buttonLabel": "移至回收站",
+      "expected": false
+    }
+  ]
+}

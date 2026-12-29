@@ -63,7 +63,7 @@ const OTHER_KEYWORD = unicodeWordRegex(
     'mot\\s+de\\s+passe\\s+(?:[àa]\\s+usage\\s+unique|unique|temporaire)',
     'cl[ée]\\s+de\\s+(?:s[ée]curit[ée]|v[ée]rification)',
     // German
-    '(?:best[äa]tigungs|sicherheits|verifizierungs|verifikations|anmelde|zugangs|einmal|pr[üu]f|freischalt|aktivierungs|authentifizierungs|login|sms)[-\\s]?(?:code|nummer|kennzahl|kennwort|passwort|pin)',
+    '(?:best(?:[äa]|ae)tigungs|sicherheits|verifizierungs|verifikations|anmelde|zugangs|einmal|pr(?:[üu]|ue)f|freischalt|freigabe|aktivierungs|authentifizierungs|login|sms)[-\\s]?(?:code|nummer|kennzahl|kennwort|passwort|pin|tan)',
     'einmal(?:passwort|kennwort|code|pin)',
     '(?:m|sms|photo|push)tan',
     'tan[-\\s]?nummer',
@@ -95,8 +95,8 @@ const OTHER_KEYWORD = unicodeWordRegex(
     `kode(?:\\s+(?:verifikasi|keamanan|akses|masuk|login|konfirmasi|otentikasi|autentikasi|otp|sekali\\s+pakai|sementara|rahasia|aktivasi|sms))?${NON_OTP_ID_KODE_AFTER}`,
     '(?:kata\\s+sandi|sandi)\\s+(?:sekali\\s+pakai|sementara)',
     // Vietnamese
-    'm[ãa]\\s+(?:x[áa]c\\s+minh|x[áa]c\\s+th[ựư]c|x[áa]c\\s+nh[ậâ]n|b[ảa]o\\s+m[ậâ]t|[đd][ăa]ng\\s+nh[ậâ]p|truy\\s+c[ậâ]p|k[íi]ch\\s+ho[ạa]t|kh[ôo]i\\s+ph[ụu]c|otp|m[ộo]t\\s+l[ầa]n|t[ạa]m\\s+th[ờo]i|b[íi]\\s+m[ậâ]t|sms|pin|c[ủu]a\\s+b[ạa]n)',
-    'm[ậâ]t\\s+kh[ẩa]u\\s+(?:m[ộo]t\\s+l[ầa]n|d[ùu]ng\\s+m[ộo]t\\s+l[ầa]n|t[ạa]m\\s+th[ờo]i)',
+    'm[ãa]\\s+(?:x[áa]c\\s+minh|x[áa]c\\s+th[ựưủu]c|x[áa]c\\s+nh[ậâa]n|b[ảa]o\\s+m[ậâa]t|[đd][ăa]ng\\s+nh[ậâa]p|truy\\s+c[ậâa]p|k[íi]ch\\s+ho[ạa]t|kh[ôo]i\\s+ph[ụu]c|otp|m[ộo]t\\s+l[ầâa]n|t[ạa]m\\s+th[ờơo]i|b[íi]\\s+m[ậâa]t|sms|pin|c[ủu]a\\s+b[ạa]n)',
+    'm[ậâa]t\\s+kh[ẩâa]u\\s+(?:m[ộo]t\\s+l[ầâa]n|d[ùu]ng\\s+m[ộo]t\\s+l[ầâa]n|t[ạa]m\\s+th[ờơo]i)',
     // Arabic
     '(?:ال)?رمز\\s+(?:ال)?(?:تحقق|أمان|امان|تأكيد|تاكيد|دخول|وصول|مرور|مصادقة|سري|تفعيل|استرداد|حماية|تعريف|مؤقت)',
     '(?:ال)?رمز\\s+ل?مرة\\s+واحدة',
@@ -127,6 +127,8 @@ const OTHER_KEYWORD = unicodeWordRegex(
     '安全碼',
     '动态密码',
     '動態密碼',
+    '动态码',
+    '動態碼',
     '动态口令',
     '動態口令',
     '一次性密码',
@@ -168,7 +170,7 @@ const OTHER_KEYWORD = unicodeWordRegex(
     '패스코드',
     // Thai
     'รหัสยืนยัน(?:ตัวตน)?',
-    'รหัสผ่านครั้งเดียว',
+    'รหัสผ่าน(?:ใช้)?ครั้งเดียว',
     'รหัสความปลอดภัย',
     'รหัสเข้าสู่ระบบ',
     'รหัสการเข้าถึง',
@@ -405,6 +407,8 @@ const NON_OTP_PREFIX_BOUNDED = [
   '(?:door|gate|entry|keypad|lockbox|garage|lobby|alarm|wi-?fi)\\s+code',
   'routing(?:\\s+number)?',
   'account(?:\\s+number)?',
+  'ending(?:\\s+in)?',
+  'card\\s+(?:ending(?:\\s+in)?|number\\s+ending(?:\\s+in)?)\\s*[*x×•]*',
   'total',
   'subtotal',
   'amount',
@@ -428,6 +432,8 @@ const NON_OTP_PREFIX_BOUNDED = [
   'rastreo',
   'protocolo',
   'refer[êe]ncia',
+  'cart[ãa]o\\s+(?:de\\s+)?(?:final|terminado\\s+em)',
+  'tarjeta\\s+terminada\\s+en',
   'cep',
   'c[óo]digo\\s+(?:postal|promocional|promo|cupom|cup[ãa]o|cup[óo]n|desconto|descuento|de\\s+(?:erro|error|rastreio|rastreamento|seguimiento|pedido|desconto|descuento|cupom|porta|port[ãa]o|puerta|wi-?fi)|do\\s+pedido|del\\s+pedido)',
   'cupom',
@@ -452,6 +458,7 @@ const NON_OTP_PREFIX_BOUNDED = [
   'suivi',
   'colis',
   'r[ée]f[ée]rence',
+  'carte\\s+(?:se\\s+)?terminant\\s+par',
   "code\\s+(?:postal|promo(?:tionnel)?|de\\s+r[ée]duction|cadeau|parrainage|d['’]erreur|erreur|de\\s+porte|porte|digicode|wi-?fi|de\\s+suivi)",
   'bon\\s+de\\s+r[ée]duction',
   'digicode',
@@ -467,6 +474,7 @@ const NON_OTP_PREFIX_BOUNDED = [
   'quittung',
   'referenz(?:nummer)?',
   'auftragsnummer',
+  'karte\\s+endend\\s+auf',
   'plz',
   'postleitzahl',
   'gutschein(?:code)?',
@@ -487,6 +495,7 @@ const NON_OTP_PREFIX_BOUNDED = [
   'spedizione',
   'tracciamento',
   'riferimento',
+  'carta\\s+che\\s+termina\\s+con',
   'cap',
   'codice\\s+(?:postale|fiscale|sconto|promo(?:zionale)?|coupon|di\\s+errore|errore|porta|cancello|wi-?fi)',
   'buono\\s+sconto',
@@ -529,6 +538,8 @@ const NON_OTP_PREFIX_BOUNDED = [
   'квитанци[яи]',
   'квитанці[яї]',
   'трек(?:-?номер)?',
+  'карты?\\s*[*•x]*',
+  'картки\\s*[*•x]*',
   'почтовый\\s+индекс',
   'поштовий\\s+індекс',
   'промо-?код',
@@ -562,7 +573,7 @@ const NON_OTP_PREFIX_BOUNDED = [
   's[iİ]par[iİ][şs]',
   'makbuz',
   'kargo',
-  'tak[iİ]p',
+  'tak[iİ]p(?:\\s+kodu)?',
   'referans',
   'posta\\s+kodu',
   '[iİ]nd[iİ]r[iİ]m\\s+kodu',
@@ -599,6 +610,7 @@ const NON_OTP_PREFIX_BOUNDED = [
   'إيصال',
   'تتبع',
   '(?:ال)?مرجع',
+  'بطاقة\\s+تنتهي\\s+بـ?',
   '(?:ال)?رمز\\s+(?:ال)?(?:بريدي|خصم|ترويجي|خطأ|باب)',
   '[كک]ود\\s+(?:ال)?(?:خصم|تخفيض|ترويجي|خطأ|واي\\s*فاي)',
   'كوبون',
@@ -614,6 +626,7 @@ const NON_OTP_PREFIX_BOUNDED = [
   'रसीद',
   'ट्रैकिंग',
   'संदर्भ',
+  'कार्ड\\s+(?:के\\s+)?अंतिम',
   'पिन\\s*कोड',
   'डाक\\s*कोड',
   'प्रोमो\\s*कोड',
@@ -635,6 +648,8 @@ const NON_OTP_PREFIX_UNBOUNDED = [
   '發票',
   '运单号?',
   '運單號?',
+  '尾号',
+  '尾號',
   '邮编',
   '郵編',
   '邮政编码',
@@ -660,6 +675,7 @@ const NON_OTP_PREFIX_UNBOUNDED = [
   '注文番号',
   '請求書',
   '追跡番号',
+  '末尾',
   '郵便番号',
   'クーポン(?:コード)?',
   '割引コード',
@@ -669,6 +685,7 @@ const NON_OTP_PREFIX_UNBOUNDED = [
   '주문번호',
   '송장번호',
   '운송장',
+  '끝자리',
   '우편번호',
   '할인\\s*코드',
   '프로모션\\s*코드',
@@ -683,6 +700,7 @@ const NON_OTP_PREFIX_UNBOUNDED = [
   'หมายเลขคำสั่งซื้อ',
   'รหัสคำสั่งซื้อ',
   'เลขพัสดุ',
+  'ลงท้ายด้วย',
   'รหัสอ้างอิง',
   'เลขที่อ้างอิง',
   'รหัสไปรษณีย์',
@@ -1108,15 +1126,34 @@ function truncatedAuthFallback(
   return null;
 }
 
+function normalizeDigitsAndChars(text: string): string {
+  return text
+    .replace(
+      /[\u200B-\u200F\u061C\u202A-\u202E\u2060\u2066-\u2069\uFEFF\u00AD]/g,
+      '',
+    )
+    .replace(/[\u2010-\u2015\u2212\uFF0D]/g, '-')
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+    .replace(/[\uFF10-\uFF19]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+    )
+    .replace(/[\uFF21-\uFF3A]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
+    )
+    .replace(/[\u0660-\u0669]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0x0630),
+    )
+    .replace(/[\u06F0-\u06F9]/g, (ch) =>
+      String.fromCharCode(ch.charCodeAt(0) - 0x06c0),
+    );
+}
+
 export function explainCode(text: string): {
   code: string | null;
   candidates: string[];
 } {
   // Preserve newlines so codes on one line never merge with numbers on the next.
-  const linePreserved = text
-    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
-    .replace(/[\u2010-\u2015\u2212]/g, '-')
-    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+  const linePreserved = normalizeDigitsAndChars(text)
     .replace(/\r\n?/g, '\n')
     .replace(/[^\S\n]+/g, ' ')
     .trim();
