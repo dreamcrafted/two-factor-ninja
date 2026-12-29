@@ -2248,13 +2248,13 @@ const MAGIC_WAIT_SENT_RE = buildWordPattern(
     '(?:nous\\s+avons\\s+|on\\s+a\\s+)?envoy[ée]\\s+(?:un\\s+|le\\s+)?(?:[^\\s.!?\n]+\\s+){0,3}lien',
     'lien\\s+(?:magique|de\\s+(?:connexion|v[ée]rification))\\s+(?:a\\s+[ée]t[ée]\\s+)?envoy[ée]',
     // DE
-    '(?:wir\\s+haben\\s+(?:ihnen\\s+|dir\\s+)?)?(?:einen\\s+)?(?:anmeldelink|best[äa]tigungslink|magischen\\s+link|link\\s+zur\\s+anmeldung)[^.!?\n]{0,40}(?:gesendet|geschickt)',
+    `(?:wir\\s+haben\\s+(?:ihnen\\s+|dir\\s+)?)?(?:einen\\s+)?(?:anmeldelink|best[äa]tigungslink|magischen\\s+link|link\\s+zur\\s+anmeldung)${WB_END}[^.!?\n]{0,40}(?:gesendet|geschickt)`,
     '(?:anmeldelink|best[äa]tigungslink|magischer\\s+link)\\s+(?:wurde\\s+)?(?:gesendet|verschickt)',
     // IT
     'abbiamo\\s+inviato\\s+(?:un\\s+|il\\s+)?(?:[^\\s.!?\n]+\\s+){0,3}link',
     'link\\s+(?:magico|di\\s+(?:accesso|verifica))\\s+(?:[èe]\\s+stato\\s+)?inviato',
     // NL
-    '(?:we\\s+hebben\\s+(?:je\\s+|u\\s+)?)?(?:een\\s+)?(?:inloglink|magische\\s+link|verificatielink|link)[^.!?\n]{0,40}(?:gestuurd|verzonden)',
+    `(?:we\\s+hebben\\s+(?:je\\s+|u\\s+)?)?(?:een\\s+)?(?:inloglink|magische\\s+link|verificatielink|link)${WB_END}[^.!?\n]{0,40}(?:gestuurd|verzonden)`,
     '(?:inloglink|magische\\s+link|verificatielink)\\s+(?:is\\s+)?(?:verstuurd|verzonden)',
     // PL
     '(?:wys[łl]ali[śs]my|przes[łl]ali[śs]my)\\s+(?:[^\\s.!?\n]+\\s+){0,3}link',
@@ -2476,37 +2476,37 @@ const MAGIC_WAIT_SENT_CONTEXT_RE = buildWordPattern(
 const MAGIC_WAIT_CLICK_RE = buildWordPattern(
   [
     // EN
-    '(?:click|open|follow|tap)\\s+(?:the|that|it)[^.!?\n]{0,80}(?:email|inbox|sign\\s*in|log\\s*in|login|continue|verify)',
+    `(?:click|open|follow|tap)\\s+(?:the|that|it)${WB_END}[^.!?\n]{0,80}${WB_START}(?:email|inbox|sign\\s*in|log\\s*in|login|continue|verify)`,
     // PT
-    '(?:clique|abra|toque)\\s+(?:no|na)[^.!?\n]{0,80}(?:e-?mail|entrar|login|acesso|sess[ãa]o|continuar|verificar)',
+    `(?:clique|abra|toque)\\s+(?:no|na)${WB_END}[^.!?\n]{0,80}${WB_START}(?:e-?mail|entrar|login|acesso|sess[ãa]o|continuar|verificar)`,
     // ES
-    '(?:haz\\s+clic|abre|pulsa|toca)\\s+(?:en\\s+)?(?:el|ese)[^.!?\n]{0,80}(?:correo|iniciar\\s+sesi[óo]n|continuar|verificar)',
+    `(?:haz\\s+clic|abre|pulsa|toca)\\s+(?:en\\s+)?(?:el|ese)${WB_END}[^.!?\n]{0,80}${WB_START}(?:correo|iniciar\\s+sesi[óo]n|continuar|verificar)`,
     // FR
-    '(?:cliquez|ouvrez)\\s+(?:sur\\s+)?(?:le|ce)[^.!?\n]{0,80}(?:e-?mail|courriel|connecter|connexion|continuer|v[ée]rifier)',
+    `(?:cliquez|ouvrez)\\s+(?:sur\\s+)?(?:le|ce)${WB_END}[^.!?\n]{0,80}${WB_START}(?:e-?mail|courriel|connecter|connexion|continuer|v[ée]rifier)`,
     // DE
-    '(?:klicken\\s+sie|[öo]ffnen\\s+sie|klicke)\\s+(?:auf\\s+)?(?:den|diesen)[^.!?\n]{0,80}(?:e-?mail|anmeld(?:en|ung)|anzumelden|best[äa]tig(?:en|ung)|weiter)',
+    `(?:klicken\\s+sie|[öo]ffnen\\s+sie|klicke)\\s+(?:auf\\s+)?(?:den|diesen)${WB_END}[^.!?\n]{0,80}${WB_START}(?:e-?mail|anmeld(?:en|ung)|anzumelden|best[äa]tig(?:en|ung)|weiter)`,
     // IT
-    '(?:clicca|fai\\s+clic|apri)\\s+(?:sul|su\\s+quel)[^.!?\n]{0,80}(?:e-?mail|acced(?:i|ere)|accesso|continua(?:re)?|verifica(?:re)?)',
+    `(?:clicca|fai\\s+clic|apri)\\s+(?:sul|su\\s+quel)${WB_END}[^.!?\n]{0,80}${WB_START}(?:e-?mail|acced(?:i|ere)|accesso|continua(?:re)?|verifica(?:re)?)`,
     // NL
-    '(?:klik|open)\\s+(?:op\\s+)?(?:de|die)[^.!?\n]{0,80}(?:e-?mail|inlog(?:gen|link)|doorgaan|verifi(?:eer|[ëe]ren))',
+    `(?:klik|open)\\s+(?:op\\s+)?(?:de|die)${WB_END}[^.!?\n]{0,80}${WB_START}(?:e-?mail|inlog(?:gen|link)|doorgaan|verifi(?:eer|[ëe]ren))`,
     // PL
-    '(?:kliknij|otw[óo]rz)[^.!?\n]{0,80}(?:e-?mail|zalog(?:uj|owa[ćc])|logowani[aeu]|kontynu(?:uj|owa[ćc])|zweryfik(?:uj|owa[ćc]))',
+    `(?:kliknij|otw[óo]rz)${WB_END}[^.!?\n]{0,80}${WB_START}(?:e-?mail|zalog(?:uj|owa[ćc])|logowani[aeu]|kontynu(?:uj|owa[ćc])|zweryfik(?:uj|owa[ćc]))`,
     // RU
-    '(?:нажмите|перейдите|откройте)[^.!?\n]{0,80}(?:почт[аеуы]|войти|вход(?:а)?|продолж(?:ить|ите)|подтверд(?:ить|ите))',
+    `(?:нажмите|перейдите|откройте)${WB_END}[^.!?\n]{0,80}${WB_START}(?:почт[аеуы]|войти|вход(?:а)?|продолж(?:ить|ите)|подтверд(?:ить|ите))`,
     // UK
-    '(?:натисніть|перейдіть|відкрийте)[^.!?\n]{0,80}(?:пошт[аеуи]|[ув]війти|вхід|входу|продовж(?:ити|іть)|підтверд(?:ити|іть|ьте))',
+    `(?:натисніть|перейдіть|відкрийте)${WB_END}[^.!?\n]{0,80}${WB_START}(?:пошт[аеуи]|[ув]війти|вхід|входу|продовж(?:ити|іть)|підтверд(?:ити|іть|ьте))`,
     // SV
-    '(?:klicka|[öo]ppna)\\s+(?:p[åa]\\s+)?(?:l[äa]nken|den)[^.!?\n]{0,80}(?:e-?post|logga\\s+in|forts[äa]tt(?:a)?|verifier(?:a|ing))',
+    `(?:klicka|[öo]ppna)\\s+(?:p[åa]\\s+)?(?:l[äa]nken|den)${WB_END}[^.!?\n]{0,80}${WB_START}(?:e-?post|logga\\s+in|forts[äa]tt(?:a)?|verifier(?:a|ing))`,
     // TR
-    '(?:t[ıiI]klay[ıiI]n|a[çc][ıiI]n)[^.!?\n]{0,80}(?:e-?posta(?:n[ıiI])?|g[iİ]r[iİ][şs](?:\\s+yap(?:mak|m[ıiI]n)?)?|oturum|devam|do[ğg]rula(?:mak|y[ıiI]n)?)',
+    `(?:t[ıiI]klay[ıiI]n|a[çc][ıiI]n)${WB_END}[^.!?\n]{0,80}${WB_START}(?:e-?posta(?:n[ıiI])?|g[iİ]r[iİ][şs](?:\\s+yap(?:mak|m[ıiI]n)?)?|oturum|devam|do[ğg]rula(?:mak|y[ıiI]n)?)`,
     // ID
-    '(?:klik|buka)\\s+(?:tautan|link)[^.!?\n]{0,80}(?:email|masuk|login|lanjut(?:kan)?|verifikasi)',
+    `(?:klik|buka)\\s+(?:tautan|link)${WB_END}[^.!?\n]{0,80}${WB_START}(?:email|masuk|login|lanjut(?:kan)?|verifikasi)`,
     // VI
-    '(?:nh[ấa]p|m[ởo]|b[ấa]m)[^.!?\n]{0,80}(?:email|đ[ăa]ng\\s+nh[ậa]p|ti[ếe]p\\s+t[ụu]c|x[áa]c\\s+(?:minh|nh[ậa]n))',
+    `(?:nh[ấa]p|b[ấa]m\\s+v[àa]o|bấm|mở|m[ởo]\\s+(?:li[êe]n\\s+k[ếe]t|link))${WB_END}[^.!?\n]{0,80}${WB_START}(?:email|đ[ăa]ng\\s+nh[ậa]p|ti[ếe]p\\s+t[ụu]c|x[áa]c\\s+(?:minh|nh[ậa]n))`,
     // AR
-    '(?:انقر|اضغط|افتح)[^.!?\n]{0,80}(?:البريد|تسجيل\\s+الدخول|المتابعة|التحقق)',
+    `(?:انقر|اضغط|افتح)${WB_END}[^.!?\n]{0,80}${WB_START}(?:البريد|(?:ل)?تسجيل\\s+الدخول|(?:ال|لل)متابعة|(?:ال|لل)تحقق)`,
     // HI
-    '(?:लिंक\\s+पर\\s+क्लिक|लिंक\\s+खोलें)[^.!?\n।]{0,80}(?:ईमेल|लॉग\\s*इन|लॉगिन|साइन\\s*इन|सत्यापित)',
+    `(?:लिंक\\s+पर\\s+क्लिक|लिंक\\s+खोलें)${WB_END}[^.!?\n।]{0,80}${WB_START}(?:ईमेल|लॉग\\s*इन|लॉगिन|साइन\\s*इन|सत्यापित)`,
   ],
   [
     // TH

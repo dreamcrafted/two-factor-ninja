@@ -1742,3 +1742,64 @@ test('isMagicLinkWaitText recognizes magic-link waiting screens and avoids false
     );
   }
 });
+
+test('MAGIC_WAIT_CLICK_RE enforces word boundaries and avoids English prose false positives', () => {
+  const redditParagraphs = [
+    "First and foremost: You should pay for your email, it's the most important service you have online and you should have a business relationship with the operator of it. Most people will recommend paid email services, and it is unquestionably worth it.",
+    "Second: Buy your own domain name, point it at your new email service. That way, you can easily migrate your email somewhere else in the future by pointing your domain name at someone else's service. I recommend you buy your own domain name for email regardless of what provider you choose.",
+    'I am generally a fan of Fastmail, they\'re good people, been around a long time, and have human-operated ticket support. The CEO has answered one of my help desk tickets before. The name "fast" is accurate: it will load a folder of 20,000 emails near instantly and you can scroll smoothly across all of them. (If you want a referral link, let me know). Note that the human support can look at your emails with your permission, which is helpful, but obviously requires you trust them.',
+    "Proton and Tuta are popular for end-to-end encrypted email. You do not have to trust them not to look at your email, because they can't. However, the downside to that is that the amount of services and features available to you are quite minimal because building features that work on encrypted mail is a lot more difficult.",
+  ];
+
+  assert.equal(isMagicLinkWaitText(redditParagraphs.join(' ')), false);
+
+  withDomStubs(({ StubHTMLElement, makeQueryDoc }) => {
+    const nodes = redditParagraphs.map(
+      (textContent) =>
+        new StubHTMLElement({
+          textContent,
+          width: 400,
+          height: 80,
+        }),
+    );
+    const doc = makeQueryDoc((sel) => (sel.includes('h1') ? nodes : []), nodes);
+    assert.equal(findMagicLinkWaitAnchor(doc), null);
+  });
+
+  const falsePositives = [
+    'Fastmail costs $5/mo for email. Let me know if you want a referral link.',
+    'Bam! Great email client — here is a link.',
+    'Open default email settings and copy your referral link.',
+    'Open desktop email app using this link.',
+    'Follow its email policy and check the link.',
+    'Click the button in freemail to view the link.',
+  ];
+  for (const text of falsePositives) {
+    assert.equal(
+      isMagicLinkWaitText(text),
+      false,
+      `expected English prose not to match wait prompt: ${text}`,
+    );
+  }
+
+  const truePositives = [
+    'Nhấp vào liên kết trong email để đăng nhập.',
+    'Bấm vào liên kết trong email để xác minh.',
+    'Mở liên kết trong email để tiếp tục.',
+    'Mở email của bạn và nhấp vào liên kết để đăng nhập.',
+    'Nhap vao lien ket trong email de dang nhap.',
+    'Mo lien ket trong email de dang nhap.',
+    'Klik op de link in je e-mail om in te loggen.',
+    'Open de link in je e-mail om door te gaan.',
+    'Click the link in your email to sign in.',
+    'Open it, then check your email for the link.',
+    'اضغط على الرابط في البريد الإلكتروني لتسجيل الدخول.',
+  ];
+  for (const text of truePositives) {
+    assert.equal(
+      isMagicLinkWaitText(text),
+      true,
+      `expected legitimate wait prompt to match: ${text}`,
+    );
+  }
+});

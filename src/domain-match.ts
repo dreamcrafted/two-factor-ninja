@@ -352,6 +352,8 @@ const GENERIC_EMAIL_DOMAINS = new Set([
   'postmark',
   'sparkpostmail',
   'mandrillapp',
+  'vtexcommerce',
+  'shopifyemail',
 ]);
 
 // Ignore infra/TLD-like labels when deriving identity from short email domains.

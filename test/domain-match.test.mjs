@@ -561,3 +561,22 @@ test('detectIdentity prioritizes non-ambiguous display brands, then emailHost, t
     { status: 'mismatch', brand: 'paypal' },
   );
 });
+
+test('matchSenderToHost treats VTEX and Shopify transactional senders as generic', () => {
+  assert.deepEqual(
+    matchSenderToHost(
+      'Rasco <noreply@vtexcommerce.com.br>',
+      'Seu Código é: 012385',
+      'www.rasco.com.br',
+    ),
+    { status: 'neutral', brand: null },
+  );
+  assert.deepEqual(
+    matchSenderToHost(
+      'Store <noreply@shopifyemail.com>',
+      'Your verification code is 123456',
+      'example-store.com',
+    ),
+    { status: 'neutral', brand: null },
+  );
+});

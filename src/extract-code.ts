@@ -222,6 +222,7 @@ const RANGE_UNIT_SUFFIX_RE = new RegExp(
   `^\\s*(?:(?:minutes?|mins?|seconds?|secs?|hours?|hrs?|days?|weeks?|months?|years?|percent|px|em|rem|am|pm|minutos?|segundos?|horas?|d[íi]as?|semanas?|meses|anos?|a[ñn]os?|secondes?|heures?|jours?|semaines?|mois|ans?|minuten?|sekunden?|stunden?|tagen?|wochen?|monaten?|jahren?|std\\.?|sek\\.?|minuti|minuto|secondi|secondo|ore|ora|giorni|giorno|settimane?|mesi|mese|anni|anno|uur|uren|dagen?|weken?|maanden?|minut[ya]?|sekund[ya]?|godzin[ya]?|dni|dzie[ńn]|tygodni|miesi[ęe]cy|lat|минут[ыу]?|мин\\.?|секунд[ыу]?|сек\\.?|час(?:а|ов)?|дн(?:я|ей)|недел[иь]|месяц(?:а|ев)?|лет|год(?:а|ов)?|хвилин[иу]?|хв\\.?|годин[иу]?|дн(?:і|ів)|тижн(?:і|ів)|місяц(?:і|ів)|рок(?:и|ів)|minuter?|sekunder?|timmar?|dagar?|veckor?|m[åa]nader?|[åa]r|dakika|dk\\.?|saniye|sn\\.?|saat|g[üu]n|hafta|ay|y[ıiI]l|menit|detik|jam|hari|minggu|bulan|tahun|ph[úu]t|gi[âa]y|gi[ờo]|ng[àa]y|tu[ầa]n|th[áa]ng|n[ăa]m|دقائق|دقيقة|ثوانٍ?|ثانية|ثواني|ساعات|ساعة|أيام|يوم|أسابيع|أسبوع|أشهر|شهر|سنوات|سنة|मिनट|सेकंड|सेकेंड|घंटे|घंटा|दिन|सप्ताह|हफ्ते|महीने|साल|वर्ष)${WB_R}|%|(?:分钟|分鐘|分|秒钟|秒鐘|秒|小时|小時|時間|天|日|周|週|个月|個月|年|분|초|시간|일|주|개월|년|นาที|วินาที|ชั่วโมง|วัน|สัปดาห์|เดือน|ปี))`,
   'iu',
 );
+const CNPJ_BRANCH_BEFORE_RE = /\d{2}\.\d{3}\.\d{3}\/\s*$/;
 const US_STATE_CODE_SRC =
   '(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)';
 const US_STATE_ZIP_BEFORE_RE = new RegExp(`\\b${US_STATE_CODE_SRC}\\s+$`);
@@ -412,6 +413,8 @@ const NON_OTP_PREFIX_BOUNDED = [
   'fee',
   'cost',
   // Portuguese & Spanish
+  'cnpj',
+  'cpf',
   'pedido',
   'encomenda',
   'orden',
@@ -845,6 +848,7 @@ function isExcludedByContext(
   const after = sameLineAfter(text, end);
 
   if (CURRENCY_PREFIX_RE.test(before)) return true;
+  if (CNPJ_BRANCH_BEFORE_RE.test(before)) return true;
   if (CURRENCY_OR_UNIT_SUFFIX_RE.test(after)) return true;
   if (/^\.\d{2}\b/.test(after) && DECIMAL_PRICE_BEFORE_RE.test(before)) {
     return true;

@@ -744,3 +744,25 @@ test('extractCode localized truncated password-reset fallback', () => {
     null,
   );
 });
+
+test('extractCode handles Rasco/VTEX email with CNPJ and CEP footer without false candidates', () => {
+  const fullEmail = [
+    'Seu Código é:',
+    '012385',
+    'Olá, Caio!',
+    'Para continuar com segurança, volte à página de login e insira o código acima para confirmar sua identidade.',
+    '© 2026, RASCO - CNPJ: 45.372.128/0005-48 | AVENIDA PREFEITO SAMUEL BATISTA CRUZ,',
+    'Nº.S/N - TRES BARRAS - LINHARES - ES | CEP: 29907-045.',
+  ].join('\n');
+  const explained = explainCode(fullEmail);
+  assert.equal(explained.code, '012385');
+  assert.ok(!explained.candidates.includes('000548'));
+  assert.ok(!explained.candidates.includes('29907045'));
+
+  const footerOnly = [
+    'Seu Código é:',
+    '© 2026, RASCO - CNPJ: 45.372.128/0005-48 | AVENIDA PREFEITO SAMUEL BATISTA CRUZ,',
+    'Nº.S/N - TRES BARRAS - LINHARES - ES | CEP: 29907-045.',
+  ].join('\n');
+  assert.equal(extractCode(footerOnly), null);
+});
