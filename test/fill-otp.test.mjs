@@ -2168,3 +2168,217 @@ test('fillOtp rejects localized authenticator-app prompts without blocking local
     assert.equal(hasOtpField(makeDoc(deliveredRoot, deliveredInp)), true);
   });
 });
+
+test('fillOtp clicks submit button onClick handlers and skips auto-submit when sibling editable inputs are empty', () => {
+  withDomStubs(
+    ({
+      StubElement,
+      StubHTMLButtonElement,
+      StubHTMLInputElement,
+      makeDoc,
+      makeForm,
+    }) => {
+      // 1. VTEX CodeConfirmation: <form> has no onSubmit; <button type="submit"> handles click + preventDefault.
+      const vtexRoot = new StubElement();
+      const vtexForm = makeForm(() => {
+        throw new Error('native form submit must not run');
+      });
+      const vtexToken = new StubHTMLInputElement({
+        name: 'token',
+        type: 'text',
+        placeholder: 'Adicione seu código de acesso',
+        form: vtexForm,
+      });
+      const vtexBack = new StubHTMLButtonElement({
+        type: 'button',
+        textContent: 'Voltar',
+        form: vtexForm,
+      });
+      const vtexConfirm = new StubHTMLButtonElement({
+        type: 'submit',
+        textContent: 'Confirmar',
+        form: vtexForm,
+      });
+      let confirmedCode = '';
+      vtexConfirm.addEventListener('click', (event) => {
+        event.preventDefault();
+        confirmedCode = vtexToken.value;
+      });
+      vtexForm.elements = [vtexToken, vtexBack, vtexConfirm];
+      vtexRoot.append(vtexToken, vtexBack, vtexConfirm);
+      const vtexOutcome = fillOtp(makeDoc(vtexRoot, vtexToken), '972044');
+      assert.deepEqual(vtexOutcome, {
+        filled: true,
+        enter: true,
+        submitted: true,
+      });
+      assert.equal(confirmedCode, '972044');
+      assert.equal(vtexConfirm.clickedCount, 1);
+      assert.equal(vtexBack.clickedCount, 0);
+
+      // 2. VTEX forgotPasswordForm with empty password fields: fill token, do not press Enter or submit.
+      const resetRoot = new StubElement();
+      const resetForm = makeForm(() => {
+        throw new Error('forgotPasswordForm must not auto-submit');
+      });
+      const resetToken = new StubHTMLInputElement({
+        name: 'token',
+        type: 'text',
+        placeholder: 'Adicione seu código de acesso',
+        form: resetForm,
+      });
+      const newPassword = new StubHTMLInputElement({
+        type: 'password',
+        placeholder: 'Adicione sua senha',
+        form: resetForm,
+      });
+      const confirmPassword = new StubHTMLInputElement({
+        type: 'password',
+        placeholder: 'Confirmar senha',
+        form: resetForm,
+      });
+      const resetBack = new StubHTMLButtonElement({
+        type: 'button',
+        textContent: 'Voltar',
+        form: resetForm,
+      });
+      const resetCreate = new StubHTMLButtonElement({
+        type: 'submit',
+        textContent: 'Criar',
+        form: resetForm,
+      });
+      resetForm.elements = [
+        resetToken,
+        newPassword,
+        confirmPassword,
+        resetBack,
+        resetCreate,
+      ];
+      resetRoot.append(
+        resetToken,
+        newPassword,
+        confirmPassword,
+        resetBack,
+        resetCreate,
+      );
+      const resetEmptyOutcome = fillOtp(
+        makeDoc(resetRoot, resetToken),
+        '972044',
+      );
+      assert.deepEqual(resetEmptyOutcome, {
+        filled: true,
+        enter: false,
+        submitted: false,
+      });
+      assert.equal(resetToken.value, '972044');
+      assert.equal(newPassword.value, '');
+      assert.equal(confirmPassword.value, '');
+      assert.equal(resetToken.events.includes('keydown'), false);
+      assert.equal(resetBack.clickedCount, 0);
+      assert.equal(resetCreate.clickedCount, 0);
+
+      // Same forgotPasswordForm once password fields are already filled: clicks Criar.
+      resetToken.value = '';
+      newPassword.value = 'secret-pass';
+      confirmPassword.value = 'secret-pass';
+      let createdCode = '';
+      resetCreate.addEventListener('click', (event) => {
+        event.preventDefault();
+        createdCode = resetToken.value;
+      });
+      const resetFilledOutcome = fillOtp(
+        makeDoc(resetRoot, resetToken),
+        '972044',
+      );
+      assert.deepEqual(resetFilledOutcome, {
+        filled: true,
+        enter: true,
+        submitted: true,
+      });
+      assert.equal(createdCode, '972044');
+      assert.equal(resetCreate.clickedCount, 1);
+      assert.equal(resetBack.clickedCount, 0);
+
+      // 3. Non-blocking sibling controls (unchecked checkbox, hidden input) do not block auto-submit.
+      const chkRoot = new StubElement();
+      let chkSubmitted = false;
+      const chkForm = makeForm(() => {
+        chkSubmitted = true;
+      });
+      const chkToken = new StubHTMLInputElement({
+        autocomplete: 'one-time-code',
+        form: chkForm,
+      });
+      const rememberBox = new StubHTMLInputElement({
+        type: 'checkbox',
+        form: chkForm,
+      });
+      const hiddenField = new StubHTMLInputElement({
+        type: 'hidden',
+        form: chkForm,
+      });
+      const chkVerify = new StubHTMLButtonElement({
+        type: 'submit',
+        textContent: 'Verify',
+        form: chkForm,
+      });
+      chkForm.elements = [chkToken, rememberBox, hiddenField, chkVerify];
+      chkRoot.append(chkToken, rememberBox, hiddenField, chkVerify);
+      const chkOutcome = fillOtp(makeDoc(chkRoot, chkToken), '482913');
+      assert.deepEqual(chkOutcome, {
+        filled: true,
+        enter: true,
+        submitted: true,
+      });
+      assert.equal(chkSubmitted, true);
+
+      // 4. Non-<form> SPA card with empty sibling password field skips Confirm CTA click.
+      const spaRoot = new StubElement();
+      const spaCard = new StubElement();
+      const spaToken = new StubHTMLInputElement({
+        name: 'token',
+        placeholder: 'Adicione seu código de acesso',
+      });
+      const spaPassword = new StubHTMLInputElement({
+        type: 'password',
+        placeholder: 'Adicione sua senha',
+      });
+      const spaConfirm = new StubHTMLButtonElement({
+        type: 'button',
+        textContent: 'Confirmar',
+      });
+      spaCard.append(spaToken, spaPassword, spaConfirm);
+      spaRoot.append(spaCard);
+      const spaOutcome = fillOtp(makeDoc(spaRoot, spaToken), '972044');
+      assert.deepEqual(spaOutcome, {
+        filled: true,
+        enter: true,
+        submitted: false,
+      });
+      assert.equal(spaConfirm.clickedCount, 0);
+
+      // 5. Failed constraint validation: no preventDefault on click and requestSubmit does not fire submit.
+      const valRoot = new StubElement();
+      const valForm = makeForm();
+      valForm.requestSubmit = () => {};
+      const valToken = new StubHTMLInputElement({
+        autocomplete: 'one-time-code',
+        form: valForm,
+      });
+      const valSubmit = new StubHTMLButtonElement({
+        type: 'submit',
+        textContent: 'Verify',
+        form: valForm,
+      });
+      valForm.elements = [valToken, valSubmit];
+      valRoot.append(valToken, valSubmit);
+      const valOutcome = fillOtp(makeDoc(valRoot, valToken), '482913');
+      assert.deepEqual(valOutcome, {
+        filled: true,
+        enter: true,
+        submitted: false,
+      });
+      assert.equal(valSubmit.clickedCount, 1);
+    },
+  );
+});

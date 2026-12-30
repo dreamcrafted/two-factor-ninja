@@ -116,6 +116,7 @@ export function createDomStubs() {
       this._visibility = attrs.visibility ?? 'visible';
       this.disabled = Boolean(attrs.disabled);
       this.clickedCount = 0;
+      this._eventListeners = new Map();
     }
 
     getClientRects() {
@@ -124,8 +125,45 @@ export function createDomStubs() {
         : [];
     }
 
+    addEventListener(type, fn) {
+      let list = this._eventListeners.get(type);
+      if (!list) {
+        list = [];
+        this._eventListeners.set(type, list);
+      }
+      list.push(fn);
+    }
+
+    removeEventListener(type, fn) {
+      const list = this._eventListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx !== -1) list.splice(idx, 1);
+    }
+
     click() {
+      if (this.disabled || !this.isConnected) return;
       this.clickedCount += 1;
+      const event = {
+        type: 'click',
+        target: this,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+      };
+      for (const fn of [...(this._eventListeners.get('click') ?? [])]) {
+        fn(event);
+      }
+      if (
+        !event.defaultPrevented &&
+        this.form?.isConnected &&
+        ((this instanceof StubHTMLButtonElement && this.type === 'submit') ||
+          (this instanceof StubHTMLInputElement &&
+            (this.type === 'submit' || this.type === 'image')))
+      ) {
+        this.form.requestSubmit(this);
+      }
     }
   }
 

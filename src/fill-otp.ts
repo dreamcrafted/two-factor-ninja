@@ -2328,6 +2328,71 @@ function queryButtonsDeep(
   return out;
 }
 
+const SIBLING_VALUE_INPUT_TYPES = new Set([
+  '',
+  'text',
+  'password',
+  'email',
+  'tel',
+  'number',
+  'url',
+]);
+
+function isEmptyEditableSibling(candidate: Element, target: OtpField): boolean {
+  if (candidate === target) return false;
+  if (
+    !(candidate instanceof HTMLInputElement) &&
+    !(candidate instanceof HTMLTextAreaElement)
+  ) {
+    return false;
+  }
+  if (
+    candidate.disabled ||
+    candidate.readOnly ||
+    !candidate.isConnected ||
+    !isVisible(candidate) ||
+    candidate.getAttribute('aria-hidden') === 'true' ||
+    candidate.getAttribute('tabindex') === '-1' ||
+    (candidate.getAttribute('role') ?? '').trim().toLowerCase() === 'searchbox'
+  ) {
+    return false;
+  }
+  if (
+    candidate instanceof HTMLInputElement &&
+    !SIBLING_VALUE_INPUT_TYPES.has(candidate.type.toLowerCase())
+  ) {
+    return false;
+  }
+  return candidate.value.trim().length === 0;
+}
+
+function hasEmptyFormSibling(form: HTMLFormElement, target: OtpField): boolean {
+  for (const element of form.elements) {
+    if (isEmptyEditableSibling(element, target)) return true;
+  }
+  return false;
+}
+
+function hasEmptyEditableSiblingInScope(
+  scope: ParentNode,
+  target: OtpField,
+  depth = 0,
+): boolean {
+  if (depth > 3) return false;
+  for (const candidate of scope.querySelectorAll('input, textarea')) {
+    if (isEmptyEditableSibling(candidate, target)) return true;
+  }
+  for (const el of scope.querySelectorAll('*')) {
+    if (
+      el.shadowRoot &&
+      hasEmptyEditableSiblingInScope(el.shadowRoot, target, depth + 1)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function findSingleContainerCta(element: OtpField): HTMLElement | null {
   if (!(element instanceof HTMLInputElement)) return null;
   const doc = element.ownerDocument;
@@ -2350,6 +2415,7 @@ function findSingleContainerCta(element: OtpField): HTMLElement | null {
       }
     }
     if (positive.length === 1 && !hasAmbiguousOther) {
+      if (hasEmptyEditableSiblingInScope(scope, element)) return null;
       return positive[0] ?? null;
     }
     if (positive.length > 1 || hasAmbiguousOther) {
@@ -2423,26 +2489,46 @@ function submitOwnedForm(element: OtpField): boolean {
   if (submitter?.form !== form) {
     return false;
   }
-  let submitted = false;
-  const mark = (): void => {
-    submitted = true;
+  const submitEvents: Event[] = [];
+  const clickEvents: Event[] = [];
+  const markSubmit = (event: Event): void => {
+    submitEvents.push(event);
   };
-  form.addEventListener('submit', mark, { capture: true });
+  const captureClick = (event: Event): void => {
+    if (event.target === submitter) clickEvents.push(event);
+  };
+  const root = getRootNodeSafe(submitter);
+  const clickTarget: EventTarget | null =
+    root !== null &&
+    typeof (root as Partial<EventTarget>).addEventListener === 'function'
+      ? root
+      : typeof submitter.addEventListener === 'function'
+        ? submitter
+        : null;
+  form.addEventListener('submit', markSubmit, { capture: true });
+  clickTarget?.addEventListener('click', captureClick, { capture: true });
   try {
-    form.requestSubmit(submitter);
+    submitter.click();
   } catch (err) {
     // Spec throws NotFoundError if submitter detaches or changes owner mid-call.
     if (!(err instanceof Error && err.name === 'NotFoundError')) throw err;
   } finally {
-    form.removeEventListener('submit', mark, { capture: true });
+    clickTarget?.removeEventListener('click', captureClick, { capture: true });
+    form.removeEventListener('submit', markSubmit, { capture: true });
   }
-  return submitted;
+  return (
+    submitEvents.length > 0 ||
+    clickEvents.some((event) => event.defaultPrevented)
+  );
 }
 
 function advance(element: OtpField, expected: string): FillOutcome {
+  const form = element.form;
+  if (form?.isConnected && hasEmptyFormSibling(form, element)) {
+    return idle(true);
+  }
   const enter = pressEnter(element);
   const held = element.isConnected && element.value === expected;
-  const form = element.form;
   if (form?.isConnected) {
     const visibleSubmitters = visibleSubmitControls(form);
     if (visibleSubmitters.length > 0) {
