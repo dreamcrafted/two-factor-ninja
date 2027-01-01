@@ -22,7 +22,7 @@ Public API modules are re-exported from [`src/index.ts`](src/index.ts):
 | Module | Responsibility |
 | --- | --- |
 | [`src/extract-code.ts`](src/extract-code.ts) | 4–8 char numeric/alphanumeric OTP extraction (`extractCode`, `explainCode`, `isOtpCode`), filtering phones, dates/years, currency, and non-OTP tokens |
-| [`src/fill-otp.ts`](src/fill-otp.ts) | Single and multi-box OTP detection/filling incl. open Shadow DOM (`fillOtp`, `hasOtpField`, `findOtpAnchorElements`, `shouldRequestSubmit`) |
+| [`src/fill-otp.ts`](src/fill-otp.ts) | Single and multi-box OTP detection/filling incl. open Shadow DOM (`fillOtp`, `fillOtpAsync`, `hasOtpField`, `findOtpAnchorElements`, `shouldRequestSubmit`) |
 | [`src/delete-sms.ts`](src/delete-sms.ts) | Single incoming SMS bubble matching and strict delete/Trash dialog guards (`confirmsSingleMessageDelete`, `canTrashIncomingOnlyThread`, `confirmsRecoverableChatTrash`) |
 | [`src/delete-delay.ts`](src/delete-delay.ts) | Default 5-second (`DELETE_DELAY_MS = 5_000`) cancelable cleanup window constant |
 | [`src/domain-match.ts`](src/domain-match.ts) | Domain parsing, local/IP host checks (`isIpLiteral`, `isLocalOrIpHost`), and sender-to-host phishing warnings (`matchSenderToHost`) |

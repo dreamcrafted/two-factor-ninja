@@ -13,6 +13,20 @@ export function createDomStubs() {
       this.textContent = attrs.textContent ?? '';
       this.innerText = attrs.innerText ?? this.textContent;
       this.ownerDocument = null;
+      this._opacity = attrs.opacity ?? '';
+      this._clip = attrs.clip ?? '';
+      this._clipPath = attrs.clipPath ?? '';
+      this._overflow = attrs.overflow ?? '';
+      this._overflowX = attrs.overflowX ?? '';
+      this._overflowY = attrs.overflowY ?? '';
+      if (attrs.width !== undefined || attrs.height !== undefined) {
+        this._width = attrs.width ?? 0;
+        this._height = attrs.height ?? 0;
+        this.getClientRects = () =>
+          this._width > 0 && this._height > 0
+            ? [{ width: this._width, height: this._height }]
+            : [];
+      }
     }
 
     getAttribute(name) {
@@ -243,10 +257,32 @@ export function createDomStubs() {
   }
 
   const createView = () => ({
-    getComputedStyle: (el) => ({
-      display: el?._display ?? 'block',
-      visibility: el?._visibility ?? 'visible',
-    }),
+    getComputedStyle: (el) => {
+      const style = {
+        display: el?._display ?? 'block',
+        visibility: el?._visibility ?? 'visible',
+        opacity: el?._opacity ?? '',
+        clip: el?._clip ?? '',
+        clipPath: el?._clipPath ?? '',
+        overflow: el?._overflow ?? '',
+        overflowX: el?._overflowX ?? '',
+        overflowY: el?._overflowY ?? '',
+      };
+      return {
+        ...style,
+        getPropertyValue: (prop) => {
+          if (prop === 'clip') return style.clip;
+          if (prop === 'clip-path') return style.clipPath;
+          if (prop === 'opacity') return style.opacity;
+          if (prop === 'overflow') return style.overflow;
+          if (prop === 'overflow-x') return style.overflowX;
+          if (prop === 'overflow-y') return style.overflowY;
+          if (prop === 'display') return style.display;
+          if (prop === 'visibility') return style.visibility;
+          return '';
+        },
+      };
+    },
     InputEvent: class {
       constructor(type) {
         this.type = type;
@@ -347,14 +383,24 @@ export function withDomStubs(fn) {
   globalThis.HTMLButtonElement = stubs.StubHTMLButtonElement;
   globalThis.HTMLTextAreaElement = stubs.StubHTMLTextAreaElement;
   globalThis.ShadowRoot = stubs.StubShadowRoot;
-  try {
-    return fn(stubs);
-  } finally {
+  const restore = () => {
     globalThis.Element = prev.Element;
     globalThis.HTMLElement = prev.HTMLElement;
     globalThis.HTMLInputElement = prev.HTMLInputElement;
     globalThis.HTMLButtonElement = prev.HTMLButtonElement;
     globalThis.HTMLTextAreaElement = prev.HTMLTextAreaElement;
     globalThis.ShadowRoot = prev.ShadowRoot;
+  };
+  let returned;
+  try {
+    returned = fn(stubs);
+  } catch (err) {
+    restore();
+    throw err;
   }
+  if (returned && typeof returned.then === 'function') {
+    return returned.finally(restore);
+  }
+  restore();
+  return returned;
 }

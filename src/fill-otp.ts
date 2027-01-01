@@ -2273,6 +2273,103 @@ function submitControlLabel(element: HTMLElement): string {
   return parts.join(' ');
 }
 
+function isVisuallyClipped(
+  element: Element,
+  style: Partial<CSSStyleDeclaration>,
+): boolean {
+  if (typeof style.opacity === 'string') {
+    const opacity = Number.parseFloat(style.opacity);
+    if (opacity <= 0) return true;
+  }
+  const clip =
+    typeof style.getPropertyValue === 'function'
+      ? style.getPropertyValue('clip')
+      : '';
+  if (typeof clip === 'string' && clip.length > 0) {
+    const clipMatch =
+      /^rect\(\s*([-\d.]+)(?:px)?\s*,?\s*([-\d.]+)(?:px)?\s*,?\s*([-\d.]+)(?:px)?\s*,?\s*([-\d.]+)(?:px)?\s*\)$/i.exec(
+        clip.trim(),
+      );
+    if (clipMatch) {
+      const [, topRaw, rightRaw, bottomRaw, leftRaw] = clipMatch;
+      if (
+        topRaw !== undefined &&
+        rightRaw !== undefined &&
+        bottomRaw !== undefined &&
+        leftRaw !== undefined
+      ) {
+        const top = Number.parseFloat(topRaw);
+        const right = Number.parseFloat(rightRaw);
+        const bottom = Number.parseFloat(bottomRaw);
+        const left = Number.parseFloat(leftRaw);
+        if (right - left <= 1 || bottom - top <= 1) return true;
+      }
+    }
+  }
+  if (
+    typeof style.clipPath === 'string' &&
+    /^inset\(\s*(?:50|100)%/i.test(style.clipPath.trim())
+  ) {
+    return true;
+  }
+  const overflow =
+    typeof style.overflow === 'string'
+      ? style.overflow.trim().toLowerCase()
+      : '';
+  const overflowX =
+    typeof style.overflowX === 'string'
+      ? style.overflowX.trim().toLowerCase()
+      : '';
+  const overflowY =
+    typeof style.overflowY === 'string'
+      ? style.overflowY.trim().toLowerCase()
+      : '';
+  const clipsOverflow =
+    overflow === 'hidden' ||
+    overflow === 'clip' ||
+    ((overflowX === 'hidden' || overflowX === 'clip') &&
+      (overflowY === 'hidden' || overflowY === 'clip'));
+  if (
+    clipsOverflow &&
+    typeof (element as { getClientRects?: unknown }).getClientRects ===
+      'function'
+  ) {
+    const rects = Array.from(element.getClientRects());
+    if (
+      rects.length > 0 &&
+      rects.every((rect) => rect.width <= 1 && rect.height <= 1)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isSubmitControlVisible(element: HTMLElement): boolean {
+  if (!isVisible(element)) return false;
+  const doc = element.ownerDocument;
+  const view = doc.defaultView;
+  if (!view) return false;
+  let current: Element | null = element;
+  while (current && current !== doc.documentElement && current !== doc.body) {
+    if (current.getAttribute('aria-hidden') === 'true') return false;
+    if (
+      typeof (current as { hasAttribute?: unknown }).hasAttribute ===
+        'function' &&
+      current.hasAttribute('hidden')
+    ) {
+      return false;
+    }
+    if (isVisuallyClipped(current, view.getComputedStyle(current))) {
+      return false;
+    }
+    const parent: Element | null =
+      (current as { parentElement?: Element | null }).parentElement ?? null;
+    current = parent ?? shadowHostOf(getRootNodeSafe(current));
+  }
+  return true;
+}
+
 function visibleSubmitControls(
   form: HTMLFormElement,
 ): (HTMLButtonElement | HTMLInputElement)[] {
@@ -2284,7 +2381,7 @@ function visibleSubmitControls(
         element instanceof HTMLInputElement) &&
       isSubmitControl(element) &&
       element.isConnected &&
-      isVisible(element)
+      isSubmitControlVisible(element)
     ) {
       visibleSubmitters.push(element);
     }
@@ -2400,7 +2497,7 @@ function findSingleContainerCta(element: OtpField): HTMLElement | null {
   for (const scope of scopes) {
     if (scope === doc.documentElement || scope === doc.body) break;
     const visibleButtons = queryButtonsDeep(scope).filter(
-      (btn) => btn.isConnected && isVisible(btn),
+      (btn) => btn.isConnected && isSubmitControlVisible(btn),
     );
     if (visibleButtons.length === 0) continue;
     const positive: HTMLElement[] = [];
@@ -2586,45 +2683,177 @@ function setValue(element: OtpField, value: string): void {
   element.dispatchEvent(new view.Event('change', { bubbles: true }));
 }
 
-function writeWhole(
-  element: OtpField,
-  code: string,
-  autoSubmit: boolean,
-): FillOutcome {
+interface PendingAdvance {
+  element: OtpField;
+  expected: string;
+  isStillHeld: () => boolean;
+  wasAutoSubmitted: () => boolean;
+  cleanup: () => void;
+}
+
+interface FillTargetResult {
+  outcome: FillOutcome;
+  pendingAdvance: PendingAdvance | null;
+}
+
+function observeAutoSubmit(form: HTMLFormElement | null | undefined): {
+  wasAutoSubmitted: () => boolean;
+  cleanup: () => void;
+} {
+  let submitted = false;
+  if (
+    !form?.isConnected ||
+    typeof form.addEventListener !== 'function' ||
+    typeof form.removeEventListener !== 'function'
+  ) {
+    return {
+      wasAutoSubmitted: () => false,
+      cleanup: () => undefined,
+    };
+  }
+  const onSubmit = (): void => {
+    submitted = true;
+  };
+  form.addEventListener('submit', onSubmit, { capture: true });
+  return {
+    wasAutoSubmitted: () => submitted,
+    cleanup: () => {
+      form.removeEventListener('submit', onSubmit, { capture: true });
+    },
+  };
+}
+
+function waitForFrameworkSettle(): Promise<void> {
+  return Promise.resolve()
+    .then(() => Promise.resolve())
+    .then(
+      () =>
+        new Promise<void>((resolve) => {
+          if (typeof globalThis.MessageChannel === 'function') {
+            try {
+              const channel = new globalThis.MessageChannel();
+              channel.port1.onmessage = (): void => {
+                channel.port1.onmessage = null;
+                channel.port1.close();
+                channel.port2.close();
+                resolve();
+              };
+              channel.port2.postMessage(undefined);
+              return;
+            } catch {
+              // Fall back to a 0ms timer if MessageChannel is restricted.
+            }
+          }
+          globalThis.setTimeout(resolve, 0);
+        }),
+    );
+}
+
+function writeWholeTarget(element: OtpField, code: string): FillTargetResult {
   if (
     element.maxLength === 1 ||
     (element.maxLength > 0 && element.maxLength < code.length)
   ) {
-    return idle(false);
+    return { outcome: idle(false), pendingAdvance: null };
   }
-  if (element.value === code) return idle(true);
-  if (element.value.length > 0) return idle(false);
-  setValue(element, code);
-  if (element.value !== code) return idle(element.value.length > 0);
-  if (!autoSubmit) return idle(true);
-  return advance(element, code);
+  if (element.value === code) {
+    return { outcome: idle(true), pendingAdvance: null };
+  }
+  if (element.value.length > 0) {
+    return { outcome: idle(false), pendingAdvance: null };
+  }
+  const tracker = observeAutoSubmit(element.form);
+  try {
+    setValue(element, code);
+  } catch (err) {
+    tracker.cleanup();
+    throw err;
+  }
+  if (element.value !== code) {
+    const autoSubmitted = tracker.wasAutoSubmitted();
+    tracker.cleanup();
+    if (autoSubmitted) {
+      return {
+        outcome: { filled: true, enter: false, submitted: true },
+        pendingAdvance: null,
+      };
+    }
+    return { outcome: idle(element.value.length > 0), pendingAdvance: null };
+  }
+  return {
+    outcome: idle(true),
+    pendingAdvance: {
+      element,
+      expected: code,
+      isStillHeld: () =>
+        element.isConnected &&
+        !element.disabled &&
+        !element.readOnly &&
+        element.value === code,
+      wasAutoSubmitted: tracker.wasAutoSubmitted,
+      cleanup: tracker.cleanup,
+    },
+  };
 }
 
-function writeGroup(
+function writeGroupTarget(
   boxes: HTMLInputElement[],
   code: string,
-  autoSubmit: boolean,
-): FillOutcome {
-  if (boxes.length !== code.length) return idle(false);
+): FillTargetResult {
+  if (boxes.length !== code.length) {
+    return { outcome: idle(false), pendingAdvance: null };
+  }
   const already = boxes.every((box, index) => box.value === code.charAt(index));
-  if (already) return idle(true);
-  if (boxes.some((box) => box.value.length > 0)) return idle(false);
-  for (let index = 0; index < boxes.length; index += 1) {
-    const box = boxes[index];
-    if (!box) return idle(false);
-    setValue(box, code.charAt(index));
+  if (already) return { outcome: idle(true), pendingAdvance: null };
+  if (boxes.some((box) => box.value.length > 0)) {
+    return { outcome: idle(false), pendingAdvance: null };
   }
   const last = boxes[boxes.length - 1];
-  if (!last || !boxes.every((box, index) => box.value === code.charAt(index))) {
-    return idle(boxes.some((box) => box.value.length > 0));
+  const tracker = observeAutoSubmit(last?.form);
+  try {
+    for (let index = 0; index < boxes.length; index += 1) {
+      const box = boxes[index];
+      if (!box) {
+        tracker.cleanup();
+        return { outcome: idle(false), pendingAdvance: null };
+      }
+      setValue(box, code.charAt(index));
+    }
+  } catch (err) {
+    tracker.cleanup();
+    throw err;
   }
-  if (!autoSubmit) return idle(true);
-  return advance(last, last.value);
+  if (!last || !boxes.every((box, index) => box.value === code.charAt(index))) {
+    const autoSubmitted = tracker.wasAutoSubmitted();
+    tracker.cleanup();
+    if (autoSubmitted) {
+      return {
+        outcome: { filled: true, enter: false, submitted: true },
+        pendingAdvance: null,
+      };
+    }
+    return {
+      outcome: idle(boxes.some((box) => box.value.length > 0)),
+      pendingAdvance: null,
+    };
+  }
+  return {
+    outcome: idle(true),
+    pendingAdvance: {
+      element: last,
+      expected: last.value,
+      isStillHeld: () =>
+        boxes.every(
+          (box, index) =>
+            box.isConnected &&
+            !box.disabled &&
+            !box.readOnly &&
+            box.value === code.charAt(index),
+        ),
+      wasAutoSubmitted: tracker.wasAutoSubmitted,
+      cleanup: tracker.cleanup,
+    },
+  };
 }
 
 function collectGroups(
@@ -2736,13 +2965,10 @@ export function findOtpAnchorElements(doc: Document): HTMLElement[] {
   return matched;
 }
 
-export function fillOtp(
-  doc: Document,
-  code: string,
-  options: FillOptions = {},
-): FillOutcome {
-  if (!isOtpCode(code)) return idle(false);
-  const autoSubmit = options.autoSubmit !== false;
+function fillTarget(doc: Document, code: string): FillTargetResult {
+  if (!isOtpCode(code)) {
+    return { outcome: idle(false), pendingAdvance: null };
+  }
   const allowNumberType = !/[A-Z]/.test(code);
 
   const active = deepActive(doc);
@@ -2750,17 +2976,17 @@ export function fillOtp(
     const group = digitGroup(active, allowNumberType);
     if (group) {
       // Never fall through to writeWhole when focused inside a digit group.
-      return writeGroup(group, code, autoSubmit);
+      return writeGroupTarget(group, code);
     }
     if (isWholeField(active, allowNumberType, true)) {
-      const outcome = writeWhole(active, code, autoSubmit);
-      if (outcome.filled) return outcome;
+      const result = writeWholeTarget(active, code);
+      if (result.outcome.filled) return result;
     }
   } else if (
     active instanceof HTMLTextAreaElement &&
     isWholeField(active, allowNumberType, true)
   ) {
-    return writeWhole(active, code, autoSubmit);
+    return writeWholeTarget(active, code);
   }
 
   const whole: OtpField[] = [];
@@ -2786,7 +3012,7 @@ export function fillOtp(
   );
   if (matchingEmpty.length === 1) {
     const group = matchingEmpty[0];
-    if (group) return writeGroup(group, code, autoSubmit);
+    if (group) return writeGroupTarget(group, code);
   }
   const emptyWhole = whole.filter(
     (element) =>
@@ -2797,21 +3023,66 @@ export function fillOtp(
   if (matchingEmpty.length === 0) {
     if (emptyWhole.length === 1) {
       const field = emptyWhole[0];
-      if (field) return writeWhole(field, code, autoSubmit);
+      if (field) return writeWholeTarget(field, code);
     }
     if (emptyWhole.length > 1) {
       // Prefer explicit autocomplete="one-time-code" or strong hint over heuristics.
       const explicitOneTime = emptyWhole.filter((field) => isOneTime(field));
       if (explicitOneTime.length === 1 && explicitOneTime[0]) {
-        return writeWhole(explicitOneTime[0], code, autoSubmit);
+        return writeWholeTarget(explicitOneTime[0], code);
       }
       const strongHinted = emptyWhole.filter((field) =>
         STRONG_OTP_HINT.test(fieldText(field)),
       );
       if (strongHinted.length === 1 && strongHinted[0]) {
-        return writeWhole(strongHinted[0], code, autoSubmit);
+        return writeWholeTarget(strongHinted[0], code);
       }
     }
   }
-  return idle(false);
+  return { outcome: idle(false), pendingAdvance: null };
+}
+
+export function fillOtp(
+  doc: Document,
+  code: string,
+  options: FillOptions = {},
+): FillOutcome {
+  const autoSubmit = options.autoSubmit !== false;
+  const result = fillTarget(doc, code);
+  const { pendingAdvance } = result;
+  if (!pendingAdvance) return result.outcome;
+  try {
+    if (pendingAdvance.wasAutoSubmitted()) {
+      return { filled: true, enter: false, submitted: true };
+    }
+    if (!autoSubmit) return result.outcome;
+    return advance(pendingAdvance.element, pendingAdvance.expected);
+  } finally {
+    pendingAdvance.cleanup();
+  }
+}
+
+export async function fillOtpAsync(
+  doc: Document,
+  code: string,
+  options: FillOptions = {},
+): Promise<FillOutcome> {
+  const autoSubmit = options.autoSubmit !== false;
+  const result = fillTarget(doc, code);
+  const { pendingAdvance } = result;
+  if (!pendingAdvance) return result.outcome;
+  try {
+    if (pendingAdvance.wasAutoSubmitted()) {
+      return { filled: true, enter: false, submitted: true };
+    }
+    if (!autoSubmit) return result.outcome;
+    await waitForFrameworkSettle();
+    if (pendingAdvance.wasAutoSubmitted()) {
+      return { filled: true, enter: false, submitted: true };
+    }
+    if (!pendingAdvance.isStillHeld()) return idle(true);
+    return advance(pendingAdvance.element, pendingAdvance.expected);
+  } finally {
+    pendingAdvance.cleanup();
+  }
 }

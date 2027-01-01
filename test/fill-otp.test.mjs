@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import {
   fillOtp,
+  fillOtpAsync,
   findOtpAnchorElements,
   hasOtpField,
   shouldRequestSubmit,
@@ -2379,6 +2380,363 @@ test('fillOtp clicks submit button onClick handlers and skips auto-submit when s
         submitted: false,
       });
       assert.equal(valSubmit.clickedCount, 1);
+    },
+  );
+});
+
+test('fillOtp and fillOtpAsync ignore aria-hidden and visually-clipped submit buttons (Shopify FormP0-61 regression)', async () => {
+  await withDomStubs(
+    async ({
+      StubElement,
+      StubHTMLButtonElement,
+      StubHTMLInputElement,
+      makeDoc,
+      makeForm,
+    }) => {
+      const buildShopifyForm = () => {
+        const root = new StubElement();
+        let nativeSubmitted = false;
+        let stateCode = '';
+        let enterSawCode = null;
+        const form = makeForm(() => {
+          nativeSubmitted = true;
+        });
+        form.id = 'FormP0-61';
+        const input = new StubHTMLInputElement({
+          type: 'text',
+          inputMode: 'numeric',
+          maxLength: 6,
+          autocomplete: 'one-time-code',
+          'aria-label': '6-digit code',
+          opacity: '0',
+          form,
+        });
+        input.on('input', () => {
+          queueMicrotask(() => {
+            stateCode = input.value;
+          });
+        });
+        input.on('keydown', () => {
+          enterSawCode = stateCode;
+        });
+        const hiddenWrap = new StubElement({
+          clip: 'rect(0px, 0px, 0px, 0px)',
+          overflow: 'hidden',
+          width: 1,
+          height: 1,
+        });
+        const hiddenSubmit = new StubHTMLButtonElement({
+          type: 'submit',
+          tabindex: '-1',
+          'aria-hidden': 'true',
+          textContent: 'Submit',
+          form,
+        });
+        hiddenWrap.append(hiddenSubmit);
+        form.elements = [input, hiddenSubmit];
+        root.append(input, hiddenWrap);
+        return {
+          doc: makeDoc(root, input),
+          input,
+          hiddenSubmit,
+          wasSubmitted: () => nativeSubmitted,
+          sawCode: () => enterSawCode,
+        };
+      };
+
+      const syncCase = buildShopifyForm();
+      const syncOutcome = fillOtp(syncCase.doc, '482913');
+      assert.equal(syncCase.input.value, '482913');
+      assert.deepEqual(syncOutcome, {
+        filled: true,
+        enter: true,
+        submitted: false,
+      });
+      assert.equal(syncCase.hiddenSubmit.clickedCount, 0);
+      assert.equal(syncCase.wasSubmitted(), false);
+      assert.equal(syncCase.sawCode(), '');
+
+      const asyncCase = buildShopifyForm();
+      const asyncOutcome = await fillOtpAsync(asyncCase.doc, '482913');
+      assert.equal(asyncCase.input.value, '482913');
+      assert.deepEqual(asyncOutcome, {
+        filled: true,
+        enter: true,
+        submitted: false,
+      });
+      assert.equal(asyncCase.hiddenSubmit.clickedCount, 0);
+      assert.equal(asyncCase.wasSubmitted(), false);
+      assert.equal(asyncCase.sawCode(), '482913');
+
+      for (const hiddenStyle of [
+        { clip: 'rect(0px, 0px, 0px, 0px)' },
+        { clipPath: 'inset(50%)' },
+        { overflow: 'hidden', width: 1, height: 1 },
+        { opacity: '0' },
+      ]) {
+        const rootOnlyHidden = new StubElement();
+        const formOnlyHidden = makeForm(() => {
+          throw new Error('visually-hidden submit button must not be clicked');
+        });
+        const inpOnly = new StubHTMLInputElement({
+          autocomplete: 'one-time-code',
+          form: formOnlyHidden,
+        });
+        const wrapOnly = new StubElement(hiddenStyle);
+        const hiddenBtnOnly = new StubHTMLButtonElement({
+          type: 'submit',
+          textContent: 'Hidden Submit',
+          form: formOnlyHidden,
+        });
+        wrapOnly.append(hiddenBtnOnly);
+        formOnlyHidden.elements = [inpOnly, hiddenBtnOnly];
+        rootOnlyHidden.append(inpOnly, wrapOnly);
+        const onlyOutcome = await fillOtpAsync(
+          makeDoc(rootOnlyHidden, inpOnly),
+          '482913',
+        );
+        assert.deepEqual(onlyOutcome, {
+          filled: true,
+          enter: true,
+          submitted: false,
+        });
+        assert.equal(hiddenBtnOnly.clickedCount, 0);
+
+        const rootPaired = new StubElement();
+        let verifyClicked = false;
+        const formPaired = makeForm((submitter) => {
+          verifyClicked = submitter.textContent === 'Verify';
+        });
+        const inpPaired = new StubHTMLInputElement({
+          autocomplete: 'one-time-code',
+          form: formPaired,
+        });
+        const wrapPaired = new StubElement(hiddenStyle);
+        const hiddenBtnPaired = new StubHTMLButtonElement({
+          type: 'submit',
+          textContent: 'Hidden Submit',
+          form: formPaired,
+        });
+        const verifyBtn = new StubHTMLButtonElement({
+          type: 'submit',
+          textContent: 'Verify',
+          form: formPaired,
+        });
+        wrapPaired.append(hiddenBtnPaired);
+        formPaired.elements = [inpPaired, hiddenBtnPaired, verifyBtn];
+        rootPaired.append(inpPaired, wrapPaired, verifyBtn);
+        const pairedOutcome = await fillOtpAsync(
+          makeDoc(rootPaired, inpPaired),
+          '482913',
+        );
+        assert.deepEqual(pairedOutcome, {
+          filled: true,
+          enter: true,
+          submitted: true,
+        });
+        assert.equal(hiddenBtnPaired.clickedCount, 0);
+        assert.equal(verifyBtn.clickedCount, 1);
+        assert.equal(verifyClicked, true);
+      }
+    },
+  );
+});
+
+test('fillOtpAsync waits for framework state flush, skips double-submit, handles digit groups, and aborts when cleared or disabled', async () => {
+  await withDomStubs(
+    async ({
+      StubElement,
+      StubHTMLButtonElement,
+      StubHTMLInputElement,
+      makeDoc,
+      makeForm,
+    }) => {
+      // 1. Visible submit button starts disabled until microtask state updates.
+      const spaRoot = new StubElement();
+      let spaState = '';
+      let spaSubmittedCode = '';
+      const spaForm = makeForm();
+      const spaInput = new StubHTMLInputElement({
+        autocomplete: 'one-time-code',
+        inputMode: 'numeric',
+        form: spaForm,
+      });
+      const spaSubmit = new StubHTMLButtonElement({
+        type: 'submit',
+        textContent: 'Verify',
+        form: spaForm,
+      });
+      spaSubmit.disabled = true;
+      spaInput.on('input', () => {
+        queueMicrotask(() => {
+          spaState = spaInput.value;
+          spaSubmit.disabled = spaState.length !== 6;
+        });
+      });
+      spaSubmit.addEventListener('click', (event) => {
+        event.preventDefault();
+        spaSubmittedCode = spaState;
+      });
+      spaForm.elements = [spaInput, spaSubmit];
+      spaRoot.append(spaInput, spaSubmit);
+      const spaOutcome = await fillOtpAsync(
+        makeDoc(spaRoot, spaInput),
+        '482913',
+      );
+      assert.deepEqual(spaOutcome, {
+        filled: true,
+        enter: true,
+        submitted: true,
+      });
+      assert.equal(spaSubmit.clickedCount, 1);
+      assert.equal(spaSubmittedCode, '482913');
+
+      // 2a. Auto-submit during synchronous input skips advance().
+      const autoSyncRoot = new StubElement();
+      const autoSyncForm = makeForm();
+      const autoSyncInput = new StubHTMLInputElement({
+        autocomplete: 'one-time-code',
+        form: autoSyncForm,
+      });
+      const autoSyncSubmit = new StubHTMLButtonElement({
+        type: 'submit',
+        textContent: 'Verify',
+        form: autoSyncForm,
+      });
+      autoSyncInput.on('input', () => {
+        autoSyncForm.fireSubmit();
+      });
+      autoSyncForm.elements = [autoSyncInput, autoSyncSubmit];
+      autoSyncRoot.append(autoSyncInput, autoSyncSubmit);
+      const autoSyncOutcome = await fillOtpAsync(
+        makeDoc(autoSyncRoot, autoSyncInput),
+        '482913',
+      );
+      assert.deepEqual(autoSyncOutcome, {
+        filled: true,
+        enter: false,
+        submitted: true,
+      });
+      assert.equal(autoSyncSubmit.clickedCount, 0);
+      assert.equal(autoSyncInput.events.includes('keydown'), false);
+
+      // 2b. Auto-submit during microtask settle skips advance().
+      const autoAsyncRoot = new StubElement();
+      const autoAsyncForm = makeForm();
+      const autoAsyncInput = new StubHTMLInputElement({
+        autocomplete: 'one-time-code',
+        form: autoAsyncForm,
+      });
+      const autoAsyncSubmit = new StubHTMLButtonElement({
+        type: 'submit',
+        textContent: 'Verify',
+        form: autoAsyncForm,
+      });
+      autoAsyncInput.on('input', () => {
+        queueMicrotask(() => {
+          autoAsyncForm.fireSubmit();
+        });
+      });
+      autoAsyncForm.elements = [autoAsyncInput, autoAsyncSubmit];
+      autoAsyncRoot.append(autoAsyncInput, autoAsyncSubmit);
+      const autoAsyncOutcome = await fillOtpAsync(
+        makeDoc(autoAsyncRoot, autoAsyncInput),
+        '482913',
+      );
+      assert.deepEqual(autoAsyncOutcome, {
+        filled: true,
+        enter: false,
+        submitted: true,
+      });
+      assert.equal(autoAsyncSubmit.clickedCount, 0);
+      assert.equal(autoAsyncInput.events.includes('keydown'), false);
+
+      // 3. Multi-box digit group with async state flush.
+      const grpRoot = new StubElement();
+      const grpContainer = new StubElement();
+      const grpForm = makeForm();
+      const digits = ['', '', '', '', '', ''];
+      let grpSubmittedCode = '';
+      const grpSubmit = new StubHTMLButtonElement({
+        type: 'submit',
+        textContent: 'Confirm',
+        form: grpForm,
+      });
+      grpSubmit.disabled = true;
+      const grpBoxes = digits.map((_, index) => {
+        const box = new StubHTMLInputElement({
+          type: 'tel',
+          inputMode: 'numeric',
+          maxLength: 1,
+          width: 44,
+          form: grpForm,
+        });
+        box.on('input', () => {
+          queueMicrotask(() => {
+            digits[index] = box.value;
+            grpSubmit.disabled = digits.join('').length !== 6;
+          });
+        });
+        return box;
+      });
+      grpSubmit.addEventListener('click', (event) => {
+        event.preventDefault();
+        grpSubmittedCode = digits.join('');
+      });
+      grpContainer.append(...grpBoxes);
+      grpForm.elements = [...grpBoxes, grpSubmit];
+      grpRoot.append(grpContainer, grpSubmit);
+      const grpOutcome = await fillOtpAsync(
+        makeDoc(grpRoot, grpBoxes[0]),
+        '908172',
+      );
+      assert.deepEqual(grpOutcome, {
+        filled: true,
+        enter: true,
+        submitted: true,
+      });
+      assert.equal(grpSubmit.clickedCount, 1);
+      assert.equal(grpSubmittedCode, '908172');
+
+      // 4. Input disabled or cleared during settle skips advance().
+      for (const mutate of [
+        (el) => {
+          el.disabled = true;
+        },
+        (el) => {
+          el.value = '';
+        },
+      ]) {
+        const abortRoot = new StubElement();
+        const abortForm = makeForm();
+        const abortInput = new StubHTMLInputElement({
+          autocomplete: 'one-time-code',
+          form: abortForm,
+        });
+        const abortSubmit = new StubHTMLButtonElement({
+          type: 'submit',
+          textContent: 'Verify',
+          form: abortForm,
+        });
+        abortInput.on('input', () => {
+          queueMicrotask(() => {
+            mutate(abortInput);
+          });
+        });
+        abortForm.elements = [abortInput, abortSubmit];
+        abortRoot.append(abortInput, abortSubmit);
+        const abortOutcome = await fillOtpAsync(
+          makeDoc(abortRoot, abortInput),
+          '482913',
+        );
+        assert.deepEqual(abortOutcome, {
+          filled: true,
+          enter: false,
+          submitted: false,
+        });
+        assert.equal(abortSubmit.clickedCount, 0);
+        assert.equal(abortInput.events.includes('keydown'), false);
+      }
     },
   );
 });
